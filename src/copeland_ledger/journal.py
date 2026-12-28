@@ -1,4 +1,6 @@
 import datetime as dt
+import re
+from pathlib import Path
 
 from beancount.core import data
 from beancount.parser import printer
@@ -88,3 +90,39 @@ def insert_entries(text: str, after_line: int, entries: list[data.Transaction]) 
     lines = text.splitlines()
     lines[after_line:after_line] = block.splitlines()
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+
+
+def resolve_closed_insertion(text: str, closing_lineno: int) -> int:
+    """Line after which closed-period entries are spliced: immediately before the closing balance assertion."""
+    return closing_lineno - 1
+
+
+def resolve_year_file(source: Path, year: int) -> Path:
+    """Return the sibling yearly file for ``year``.
+
+    Replaces the first four-digit year in the filename; returns the path
+    unchanged when the name holds no four-digit year.
+    """
+    name = re.sub(r"\d{4}", str(year), source.name, count=1)
+    return source.with_name(name) if name != source.name else source
+
+
+def ensure_include(root_text: str, rel_path: str) -> str:
+    """Add ``include "<rel_path>"`` to the root journal, after the last include (or last option) line.
+
+    No-op when the exact include line already exists.
+    """
+    line = f'include "{rel_path}"'
+    lines = root_text.splitlines()
+    if line in lines:
+        return root_text
+    last_include = last_option = -1
+    for i, l in enumerate(lines):
+        stripped = l.strip()
+        if stripped.startswith("include "):
+            last_include = i
+        elif stripped.startswith("option "):
+            last_option = i
+    at = last_include if last_include != -1 else last_option
+    lines.insert(at + 1, line)
+    return "\n".join(lines) + ("\n" if root_text.endswith("\n") else "")
