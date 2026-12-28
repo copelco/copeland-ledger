@@ -74,19 +74,24 @@ def resolve_open_insertion(text: str, section_name: str, start: dt.date, after_l
     return last + 1
 
 
-def insert_entries(text: str, after_line: int, entries: list[data.Transaction]) -> str:
-    """Splice the entries, sorted by date and joined by blank lines, after the 1-based line after_line.
-
-    Entry and posting metadata are stripped before formatting so no comment
-    lines leak into the ledger.
-    """
+def format_entries(entries: list[data.Transaction]) -> str:
+    """Serialize entries sorted by date, joined by one blank line, with all metadata stripped."""
     formatted = []
     for entry in sorted(entries, key=lambda e: e.date):
         clean = entry._replace(
             meta={}, postings=[p._replace(meta={}) for p in entry.postings]
         )
         formatted.append(printer.format_entry(clean).rstrip("\n"))
-    block = "\n\n".join(formatted)
+    return "\n\n".join(formatted)
+
+
+def insert_entries(text: str, after_line: int, entries: list[data.Transaction]) -> str:
+    """Splice the entries, sorted by date and joined by blank lines, after the 1-based line after_line.
+
+    Entry and posting metadata are stripped before formatting so no comment
+    lines leak into the ledger.
+    """
+    block = format_entries(entries)
     lines = text.splitlines()
     lines[after_line:after_line] = block.splitlines()
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
