@@ -25,6 +25,7 @@ class Account(BaseModel):
     org: str
     acctid_suffix: str
     pdf_archive: PdfArchive | None = None
+    section_name: str | None = None
 
 
 class Loan(BaseModel):
