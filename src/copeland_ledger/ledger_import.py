@@ -43,7 +43,7 @@ def read_statements(src, importers: list, accounts: list[Account]) -> list[State
 
 
 class Ledger:
-    """The yearly files, edited in memory until save() is called."""
+    """In-memory edits to the yearly ledger files. save() applies them atomically."""
 
     def __init__(self, accounts_dir: Path):
         self._texts = {
@@ -54,10 +54,10 @@ class Ledger:
         self._changed: set[Path] = set()
 
     def cutoff(self, account: str) -> dt.date:
-        """First date not covered by a balance assertion or an earlier import."""
+        """Return the first date not covered by a balance assertion or an earlier import."""
         covered = [dt.date.min]
         for path in self._texts:
-            # An assertion applies at the start of its day, so that day is still new.
+            # Assertions apply at day start, so that day is still new
             covered.extend(
                 entry.date
                 for entry in self._entries(path)
@@ -91,6 +91,7 @@ class Ledger:
         return path, section
 
     def save(self) -> None:
+        """Write the changed files atomically."""
         for path in sorted(self._changed):
             temp = path.with_name(path.name + ".tmp")
             temp.write_text(self._texts[path], encoding="utf-8")
