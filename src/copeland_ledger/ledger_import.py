@@ -104,8 +104,14 @@ class Ledger:
         )
         if balance is not None:
             # Liability accounts carry negative balances; OFX reports BALAMT positive
-            amount = -balance.amount if account.bean_account.startswith("Liabilities") else balance.amount
-            section += f"\n{balance.date} balance {account.bean_account}  {amount} {balance.currency}"
+            amount = (
+                -balance.amount
+                if account.bean_account.startswith("Liabilities")
+                else balance.amount
+            )
+            section += (
+                f"\n{balance.date} balance {account.bean_account}  {amount} {balance.currency}"
+            )
         lines = self._texts[path].splitlines()
         lines[index:index] = [*section.splitlines(), ""]
         self._texts[path] = "\n".join(lines) + "\n"

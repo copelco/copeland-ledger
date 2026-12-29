@@ -197,7 +197,7 @@ accounts:
 QFX_CARD = QFX.replace("<ACCTID>TEST1231111", "<ACCTID>TEST1232222")
 
 LIABILITY_ACCOUNTS = (
-    '*** Test Card 2026-10-\n'
+    "*** Test Card 2026-10-\n"
     '2000-01-01 custom "fava-option" "insert-entry" "^Liabilities:US:TestBank:Card$"\n'
 )
 
@@ -206,8 +206,8 @@ def test_insert_writes_balance_assertion(tmp_path, monkeypatch):
     home = make_ledger_home(tmp_path, accounts_file=DEFAULT_ACCOUNTS + MARKER)
     assert run_import(home, monkeypatch, "--write").exit_code == 0
     lines = ledger_text(home).splitlines()
-    bal_line = '2026-12-01 balance Assets:US:TestBank:Checking  100.00 USD'
-    entry = next(i for i, ln in enumerate(lines) if ln.startswith('2026-12-01 *'))
+    bal_line = "2026-12-01 balance Assets:US:TestBank:Checking  100.00 USD"
+    entry = next(i for i, ln in enumerate(lines) if ln.startswith("2026-12-01 *"))
     bal = lines.index(bal_line)
     marker = lines.index(MARKER.strip())
     assert entry < bal < marker
