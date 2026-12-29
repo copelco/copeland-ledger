@@ -110,22 +110,27 @@ def _derive_year_source(root_journal: Path) -> Path | None:
     return root_journal.parent / source if source else None
 
 
-@main.command("import")
-@click.argument("src", nargs=-1, type=click.Path(exists=True))
-@click.option("--write", is_flag=True, default=False, help="Apply the plan to the ledger files.")
-@click.pass_context
-def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
-    """Insert extracted transactions into the ledger statement sections.
+@dataclass
+class Plan:
+    """One statement period ready to be rendered or written."""
 
-    Dry run by default: prints the plan per statement period. Pass --write
-    to apply it. Deduplicates against entries already in the ledger.
-    """
-    wrapper: IngestWrapper = ctx.obj
-    ledger_home: Path = ctx.parent.params["ledger_home"]
-    accounts: list[Account] = wrapper.accounts or []
-    qfx_importers: list = wrapper.raw_importers or []
+    target: Path
+    target_existed: bool
+    line: int
+    block_lines: list[str]
+    period: sections.Period
+    header_prefix: str
+    first: dt.date
+    last: dt.date
+    boundaries: list[dt.date]
 
-    root_journal = ledger_home / "ledger.beancount"
+
+class PlanError(Exception):
+    """A planning error that aborts the import before anything is written."""
+
+
+def _load_journal(root_journal: Path) -> tuple[list[data.Transaction], dict[str, list[data.Balance]]]:
+    """Load the journal once; exit 1 on parse errors. Returns transactions and balances per account."""
     loaded, errors, _options = loader.load_file(str(root_journal))
     parse_errors = [
         e for e in errors if isinstance(e, (lexer.LexerError, grammar.ParserSyntaxError))
@@ -134,20 +139,30 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
         for error in parse_errors:
             click.echo(str(error), err=True)
         raise SystemExit(1)
-
-    ledger_transactions = [e for e in loaded if isinstance(e, data.Transaction)]
-    balances_by_account: dict[str, list[data.Balance]] = {}
+    transactions = [e for e in loaded if isinstance(e, data.Transaction)]
+    balances: dict[str, list[data.Balance]] = {}
     for entry in loaded:
         if isinstance(entry, data.Balance):
-            balances_by_account.setdefault(entry.account, []).append(entry)
+            balances.setdefault(entry.account, []).append(entry)
+    return transactions, balances
 
+
+def _collect_new_entries(
+    src: tuple[str, ...],
+    qfx_importers: list,
+    accounts: list[Account],
+    seen: list[data.Directive],
+) -> tuple[dict[str, list[data.Transaction]], list[tuple[str, int, int]]]:
+    """Walk src, extract each identified file, dedup against seen.
+
+    Returns (new entries per bean_account, per-file (name, new, duplicate)
+    counts). seen is extended in place with everything extracted.
+    """
     importer_to_account = {
         id(imp): acct for imp, acct in zip(qfx_importers, accounts, strict=False)
     }
-    seen: list[data.Directive] = list(ledger_transactions)
     file_counts: list[tuple[str, int, int]] = []
     new_by_account: dict[str, list[data.Transaction]] = {}
-
     for filename in beangulp_utils.walk(list(src)):
         if os.path.getsize(filename) > beangulp_identify.FILE_TOO_LARGE_THRESHOLD:
             continue
@@ -158,125 +173,138 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
         extracted = beangulp_extract.extract_from_file(importer, filename, seen)
         importer.deduplicate(extracted, seen)
         fresh = [e for e in extracted if beangulp_extract.DUPLICATE not in e.meta]
-        file_counts.append((os.path.basename(filename), len(fresh), len(extracted) - len(fresh)))
+        file_counts.append(
+            (os.path.basename(filename), len(fresh), len(extracted) - len(fresh))
+        )
         seen.extend(extracted)
         if fresh:
             new_by_account.setdefault(account.bean_account, []).extend(fresh)
+    return new_by_account, file_counts
 
-    plans = []
-    recheck: list[str] = []
-    for account in accounts:
-        entries = new_by_account.get(account.bean_account)
-        if not entries:
-            continue
-        if not account.section_name:
-            click.echo(
-                f"error: no section_name configured for {account.bean_account}; skipping",
-                err=True,
+
+def _plan_periods(
+    account: Account,
+    entries: list[data.Transaction],
+    balances: list[data.Balance],
+    root_journal: Path,
+) -> list[Plan]:
+    """Split one account's new entries into periods and resolve each splice."""
+    if not account.section_name:
+        raise PlanError(f"no section_name configured for {account.bean_account}; skipping")
+    entries.sort(key=lambda e: e.date)
+    balances = sorted(balances, key=lambda b: b.date)
+    boundaries: list[dt.date] = []
+    if len(balances) >= 3:
+        anchor = sections.anchor_day([b.date for b in balances])
+        if anchor is not None:
+            boundaries = sections.predict_boundaries(
+                balances[-1].date, anchor, max(e.date for e in entries)
             )
-            raise SystemExit(1)
-        entries.sort(key=lambda e: e.date)
-        balances = sorted(balances_by_account.get(account.bean_account, []), key=lambda b: b.date)
-        boundaries: list[dt.date] = []
-        if len(balances) >= 3:
-            anchor = sections.anchor_day([b.date for b in balances])
-            if anchor is not None:
-                boundaries = sections.predict_boundaries(
-                    balances[-1].date, anchor, max(e.date for e in entries)
-                )
-        if balances:
-            periods = sections.split_by_period(entries, balances[-1].date, boundaries)
+    if balances:
+        periods = sections.split_by_period(entries, balances[-1].date, boundaries)
+    else:
+        periods = [sections.Period(start=entries[0].date, entries=entries, closing=None)]
+    plans: list[Plan] = []
+    for period in periods:
+        if not period.entries:
+            continue
+        first = period.entries[0].date
+        last_date = period.entries[-1].date
+        header_prefix = f"*** {account.section_name} {first:%Y-%m}"
+        if period.closing is not None:
+            closing_balance = next(b for b in balances if b.date == period.closing)
+            # A closed period's section lives in the file holding its closing assertion.
+            target = Path(closing_balance.meta["filename"])
+            target_existed = target.is_file()
+            line = journal.resolve_closed_insertion(
+                target.read_text(), closing_balance.meta["lineno"]
+            )
+            target_text = ""
         else:
-            periods = [sections.Period(start=entries[0].date, entries=entries, closing=None)]
-        for period in periods:
-            if not period.entries:
-                continue
-            first = period.entries[0].date
-            last_date = period.entries[-1].date
             if balances:
                 source_file = Path(balances[-1].meta["filename"])
             else:
                 source_file = _derive_year_source(root_journal)
                 if source_file is None:
-                    click.echo(
-                        f"error: cannot derive a yearly file for {account.bean_account}; "
-                        "no balance assertions and no year-named include in the root journal",
-                        err=True,
+                    raise PlanError(
+                        f"cannot derive a yearly file for {account.bean_account}; "
+                        "no balance assertions and no year-named include in the root journal"
                     )
-                    raise SystemExit(1)
             target = journal.resolve_year_file(source_file, first.year)
-            target_exists = target.is_file()
-            target_text = target.read_text() if target_exists else NEW_YEAR_FILE_HEADER
-            header_prefix = f"*** {account.section_name} {first:%Y-%m}"
-            if period.closing is not None:
-                closing_balance = next(b for b in balances if b.date == period.closing)
-                line = journal.resolve_closed_insertion(target_text, closing_balance.meta["lineno"])
-                block_lines = journal.format_entries(period.entries).splitlines()
-                recheck.append(f"{closing_balance.date} in {_relative(ledger_home, target)}")
-            else:
-                after_line = None
-                for balance in reversed(balances):
-                    if Path(balance.meta["filename"]) == target:
-                        after_line = balance.meta["lineno"]
-                        break
-                line = journal.resolve_open_insertion(
-                    target_text, account.section_name, first, after_line
-                )
-                block_lines = journal.format_entries(period.entries).splitlines()
-                if not any(x.startswith(header_prefix) for x in target_text.splitlines()):
-                    block_lines = [header_prefix, ""] + block_lines
-            plans.append(
-                {
-                    "account": account,
-                    "target": target,
-                    "target_existed": target_exists,
-                    "line": line,
-                    "block_lines": block_lines,
-                    "period": period,
-                    "header_prefix": header_prefix,
-                    "first": first,
-                    "last": last_date,
-                    "boundaries": boundaries,
-                }
+            after_line = None
+            for balance in reversed(balances):
+                if Path(balance.meta["filename"]) == target:
+                    after_line = balance.meta["lineno"]
+                    break
+            target_existed = target.is_file()
+            target_text = target.read_text() if target_existed else NEW_YEAR_FILE_HEADER
+            line = journal.resolve_open_insertion(
+                target_text, account.section_name, first, after_line
             )
+        block_lines = journal.format_entries(period.entries).splitlines()
+        if period.closing is None and not any(
+            x.startswith(header_prefix) for x in target_text.splitlines()
+        ):
+            block_lines = [header_prefix, ""] + block_lines
+        plans.append(
+            Plan(
+                target=target,
+                target_existed=target_existed,
+                line=line,
+                block_lines=block_lines,
+                period=period,
+                header_prefix=header_prefix,
+                first=first,
+                last=last_date,
+                boundaries=boundaries,
+            )
+        )
+    return plans
 
-    created: list[Path] = []
-    for plan in plans:
-        if not plan["target_existed"] and plan["target"] not in created:
-            created.append(plan["target"])
 
+def _render_plan(
+    plans: list[Plan],
+    file_counts: list[tuple[str, int, int]],
+    recheck: list[str],
+    created: list[Path],
+    root_journal: Path,
+    ledger_home: Path,
+    src: tuple[str, ...],
+) -> str:
+    """The dry-run text: one line per period, per-file counts, re-checks."""
+    out: list[str] = []
     for plan in plans:
-        rel = _relative(ledger_home, plan["target"])
-        if not plan["target_existed"]:
-            click.echo(f"create {rel} and add include to {root_journal.name}")
-        period = plan["period"]
+        rel = _relative(ledger_home, plan.target)
+        if not plan.target_existed:
+            out.append(f"create {rel} and add include to {root_journal.name}")
         label = (
-            f"closed before {period.closing}"
-            if period.closing is not None
-            else plan["header_prefix"]
+            f"closed before {plan.period.closing}"
+            if plan.period.closing is not None
+            else plan.header_prefix
         )
         rng = (
-            str(plan["first"])
-            if plan["first"] == plan["last"]
-            else (f"{plan['first']}..{plan['last']}")
+            str(plan.first)
+            if plan.first == plan.last
+            else f"{plan.first}..{plan.last}"
         )
-        out = f"{rel}: {label} | {len(period.entries)} entries | {rng}"
-        if plan["boundaries"]:
-            out += " | predicted boundaries: " + ", ".join(str(b) for b in plan["boundaries"])
-        click.echo(out)
+        line = f"{rel}: {label} | {len(plan.period.entries)} entries | {rng}"
+        if plan.boundaries:
+            line += " | predicted boundaries: " + ", ".join(str(b) for b in plan.boundaries)
+        out.append(line)
     for name, fresh, dupes in file_counts:
-        click.echo(f"{name}: {fresh} new, {dupes} duplicate")
+        out.append(f"{name}: {fresh} new, {dupes} duplicate")
     if not file_counts and not plans:
-        click.echo("no files identified in", *src)
+        out.append("no files identified in " + " ".join(src))
     for item in recheck:
-        click.echo(f"re-check balance assertion {item} after import")
+        out.append(f"re-check balance assertion {item} after import")
+    return "\n".join(out)
 
-    if not write:
-        return
 
+def _apply_plans(plans: list[Plan], created: list[Path], root_journal: Path, ledger_home: Path) -> None:
+    """Splice every plan into its target file, then add include lines for new files."""
     by_target: dict[Path, list[tuple[int, int, list[str]]]] = {}
     for seq, plan in enumerate(plans):
-        by_target.setdefault(plan["target"], []).append((plan["line"], seq, plan["block_lines"]))
+        by_target.setdefault(plan.target, []).append((plan.line, seq, plan.block_lines))
     for target, ops in by_target.items():
         text = target.read_text() if target.is_file() else NEW_YEAR_FILE_HEADER
         lines = text.splitlines()
@@ -291,6 +319,56 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
                 root_text, target.relative_to(ledger_home).as_posix()
             )
         root_journal.write_text(root_text)
+
+
+@main.command("import")
+@click.argument("src", nargs=-1, type=click.Path(exists=True))
+@click.option("--write", is_flag=True, default=False, help="Apply the plan to the ledger files.")
+@click.pass_context
+def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
+    """Insert extracted transactions into the ledger statement sections.
+
+    Dry run by default: prints the plan per statement period. Pass --write
+    to apply it. Deduplicates against entries already in the ledger.
+    """
+    wrapper: IngestWrapper = ctx.obj
+    ledger_home: Path = ctx.parent.params["ledger_home"]
+    accounts: list[Account] = wrapper.accounts or []
+    qfx_importers: list = wrapper.raw_importers or []
+    root_journal = ledger_home / "ledger.beancount"
+
+    try:
+        transactions, balances_by_account = _load_journal(root_journal)
+        seen: list[data.Directive] = list(transactions)
+        new_by_account, file_counts = _collect_new_entries(src, qfx_importers, accounts, seen)
+        plans: list[Plan] = []
+        for account in accounts:
+            entries = new_by_account.get(account.bean_account)
+            if entries:
+                plans.extend(
+                    _plan_periods(
+                        account,
+                        entries,
+                        balances_by_account.get(account.bean_account, []),
+                        root_journal,
+                    )
+                )
+    except PlanError as error:
+        click.echo(f"error: {error}", err=True)
+        raise SystemExit(1)
+
+    created: list[Path] = []
+    for plan in plans:
+        if not plan.target_existed and plan.target not in created:
+            created.append(plan.target)
+    recheck = [
+        f"{plan.period.closing} in {_relative(ledger_home, plan.target)}"
+        for plan in plans
+        if plan.period.closing is not None
+    ]
+    click.echo(_render_plan(plans, file_counts, recheck, created, root_journal, ledger_home, src))
+    if write:
+        _apply_plans(plans, created, root_journal, ledger_home)
 
 
 if __name__ == "__main__":
