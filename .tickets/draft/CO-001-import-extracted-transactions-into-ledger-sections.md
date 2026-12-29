@@ -6,9 +6,9 @@ last_synced: null
 synced_hash: null
 title: Import extracted transactions into ledger sections
 type: Feature
-assignee: '@me'
+assignee: "@me"
 labels:
-- phase/draft
+  - phase/draft
 context:
   relates_to: []
 ---
@@ -20,10 +20,12 @@ As a ledger maintainer, I want the import command to insert extracted QFX transa
 `beangulp-import extract` prints a flat, date-sorted list of single-posting entries to stdout. The ledger keeps transactions grouped under comment sections, one per imported statement, named with the statement period (e.g. `*** <Section Name> YYYY-MM-DD`). Statement periods differ per account and do not align with calendar months. Since beangulp 2.x removed its `import` command, finding the right section, deduplicating against entries already in the ledger, and pasting entries in date order is manual work every import cycle.
 
 ### To Do
+
 - Explore section discovery: section header names are free-form comment lines that differ per account; consider a per-account `section_name` in `accounts.yaml` with the statement start date appended.
 - Explore the boundary rule and insertion details: derive statement-period boundaries from existing `balance` assertions rather than from the file, and predict the next boundaries from the account's assertion history; cover the estimator choice (mode versus median of recent days) and end-of-month cycles, ordering within a section, adopting an existing empty section stub, the false-positive modes of beangulp's heuristic dedup, and cross-year rollover when the target file (e.g. next year's ledger) does not exist yet.
 
 ## AC
+
 - [ ] `beangulp-import import` writes extracted transactions under the correct statement section of the correct yearly ledger file, deduplicated against entries already present
 - [ ] A missing statement section is created under the correct account's block in the target file
 - [ ] A missing yearly ledger file is created with the matching `include` line added to the root journal; existing sections and unrelated file content are left untouched
@@ -32,6 +34,7 @@ As a ledger maintainer, I want the import command to insert extracted QFX transa
 - [ ] Tests cover section insertion, dedup, cycle inference, boundary prediction with drift, closed-period entries, new-section creation, and year rollover
 
 <!-- tickets:research -->
+
 1. Sections follow statement periods, not calendar months. The ledger creates one section per imported statement. The period differs per account, so one statement can cover parts of several months.
 
 2. The statement period is present in the QFX file. A bank QFX carries `DTSTART` and `DTEND` inside `BANKTRANLIST`, and investment statements carry `DTASOF`. Confirmed against a sample bank QFX.
@@ -67,6 +70,7 @@ As a ledger maintainer, I want the import command to insert extracted QFX transa
 17. The median beats the mode for drifting anchors. For accounts whose assertions drift a few days (for example across the 24th to the 27th), the most common day of month can tie or miss, while the middle value of the recent assertion days lands on the real statement close. End-of-month accounts are the weakest case, where a predicted boundary can fall a day or two short of the real statement close and an entry on the final day of the month can land in the wrong section.
 
 <!-- tickets:approaches -->
+
 ## Write mode
 
 Options considered:
@@ -96,6 +100,7 @@ Options considered: insert the entry into the closed section and report that the
 Pick: insert and report. The balance assertion is the detector and the missing entry is the usual cause of its mismatch. Holding the entry leaves the discrepancy unexplained and restores the manual step. The dry run names the affected assertions before anything is written.
 
 <!-- tickets:plan -->
+
 # Section-Aware Ledger Import Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -131,10 +136,12 @@ Pick: insert and report. The balance assertion is the detector and the missing e
 ### Task 1: `section_name` config field
 
 **Files:**
+
 - Modify: `src/copeland_ledger/config.py`
 - Test: `tests/test_config.py`
 
 **Interfaces:**
+
 - Consumes: `Account` (existing pydantic model).
 - Produces: `Account.section_name: str | None = None`, used by Tasks 5 and 7.
 
@@ -185,10 +192,12 @@ git commit -m "add section_name field to account config"
 ### Task 2: Anchor estimation
 
 **Files:**
+
 - Create: `src/copeland_ledger/sections.py`
 - Test: `tests/test_sections.py`
 
 **Interfaces:**
+
 - Consumes: nothing (pure).
 - Produces: `def anchor_day(assertion_dates: Sequence[dt.date]) -> int | None`, used by Task 7.
 
@@ -233,10 +242,12 @@ git commit -m "estimate statement-cycle anchor from assertion history"
 ### Task 3: Boundary prediction
 
 **Files:**
+
 - Modify: `src/copeland_ledger/sections.py`
 - Test: `tests/test_sections.py`
 
 **Interfaces:**
+
 - Consumes: `anchor_day` from Task 2 (caller's responsibility, not this function's).
 - Produces: `def predict_boundaries(last_assertion: dt.date, anchor: int, max_date: dt.date) -> list[dt.date]`, used by Task 7.
 
@@ -282,10 +293,12 @@ git commit -m "predict next statement boundaries from anchor day"
 ### Task 4: Entry splitting
 
 **Files:**
+
 - Modify: `src/copeland_ledger/sections.py`
 - Test: `tests/test_sections.py`
 
 **Interfaces:**
+
 - Consumes: `beancount.core.data.Transaction` (entries from beangulp extract).
 - Produces: `@dataclass Period(start: dt.date | None, entries: list[data.Transaction], closing: dt.date | None)` and `def split_by_period(entries: Sequence[data.Transaction], last_assertion: dt.date, boundaries: list[dt.date]) -> list[Period]`, used by Task 7.
 
@@ -353,10 +366,12 @@ git commit -m "split entries into statement periods at boundaries"
 ### Task 5: Open-section text insertion
 
 **Files:**
+
 - Create: `src/copeland_ledger/journal.py`
 - Test: `tests/test_journal.py`
 
 **Interfaces:**
+
 - Consumes: `Period` from Task 4 (via its caller), `data.Transaction`.
 - Produces: `def resolve_open_insertion(text: str, section_name: str, start: dt.date, after_line: int | None) -> int` and `def insert_entries(text: str, after_line: int, entries: list[data.Transaction]) -> str`, used by Task 6/7. All line numbers in this module are 1-based; `insert_entries` places its block after the given line.
 
@@ -413,10 +428,12 @@ git commit -m "insert entries into open ledger sections"
 ### Task 6: Closed-period insertion, file resolution, year rollover
 
 **Files:**
+
 - Modify: `src/copeland_ledger/journal.py`
 - Test: `tests/test_journal.py`
 
 **Interfaces:**
+
 - Consumes: `insert_entries` from Task 5, `data.Balance` meta from `beancount.loader`.
 - Produces: `def resolve_closed_insertion(text: str, closing_lineno: int) -> int` and `def resolve_year_file(source: Path, year: int) -> Path` and `def ensure_include(root_text: str, rel_path: str) -> str`, used by Task 7.
 
@@ -472,10 +489,12 @@ git commit -m "closed-period insertion and yearly file resolution"
 ### Task 7: The `import` command
 
 **Files:**
+
 - Modify: `src/copeland_ledger/scripts/beangulp_importer.py`
 - Test: `tests/test_beangulp_importer.py`
 
 **Interfaces:**
+
 - Consumes: `anchor_day`, `predict_boundaries`, `split_by_period`, `Period` (Task 2-4); `resolve_open_insertion`, `insert_entries`, `resolve_closed_insertion`, `resolve_year_file`, `ensure_include` (Task 5-6); `Account.section_name` (Task 1); beangulp `identify`, `extract_from_file`, `Importer.deduplicate`; `beancount.loader.load_file`.
 - Produces: `beangulp-import import [--write] [src...]`, the user-facing deliverable.
 
@@ -566,6 +585,7 @@ git commit -m "add import command with dry-run and write modes"
 ### Task 8: Full verification
 
 **Files:**
+
 - None (verification only).
 
 - [ ] **Step 1: Run the full test suite**
