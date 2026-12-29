@@ -144,6 +144,8 @@ def test_inserts_above_marker_and_rerun_is_noop(tmp_path, monkeypatch):
     assert run_import(home, monkeypatch, "--write").exit_code == 0
     first = ledger_text(home)
     assert first.index('"MEMO ONE"') < first.index('"MEMO THREE"') < first.index(MARKER)
+    # A blank line separates the new section from the preceding content
+    assert "*** Test Checking 2026-10-\n\n*** Test Checking 2026-11" in first
     again = run_import(home, monkeypatch, "--write")
     assert "skipped=3" in again.output
     assert ledger_text(home) == first

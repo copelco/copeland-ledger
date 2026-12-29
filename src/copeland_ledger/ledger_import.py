@@ -106,7 +106,11 @@ class Ledger:
             # BALAMT already carries the beancount sign (negative for cards)
             section += f"\n{balance.date} balance {account.bean_account}  {balance.amount} {balance.currency}"
         lines = self._texts[path].splitlines()
-        lines[index:index] = [*section.splitlines(), ""]
+        inserted = [*section.splitlines(), ""]
+        # Keep exactly one blank line before the section header
+        if index > 0 and lines[index - 1].strip():
+            inserted.insert(0, "")
+        lines[index:index] = inserted
         self._texts[path] = "\n".join(lines) + "\n"
         self._changed.add(path)
         return path, section
