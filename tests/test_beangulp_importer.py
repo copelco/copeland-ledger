@@ -187,3 +187,93 @@ def test_year_rollover(tmp_path, monkeypatch):
     assert (home / "accounts/2027.beancount").is_file()
     assert 'include "accounts/2027.beancount"' in (home / "ledger.beancount").read_text()
     assert "2027-01-10" in (home / "accounts/2027.beancount").read_text()
+
+
+QFX_BACKLOG = (
+    QFX.replace(
+        "<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261102<TRNAMT>12.34<FITID>FIT001<NAME>MEMO ONE</STMTTRN>",
+        "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20251115<TRNAMT>-7.77<FITID>FIT015<NAME>BACKLOG ITEM</STMTTRN>",
+    )
+    .replace(
+        "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261120<TRNAMT>-20.50<FITID>FIT002<NAME>MEMO TWO</STMTTRN>\n",
+        "",
+    )
+    .replace(
+        "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261201<TRNAMT>-3.25<FITID>FIT003<NAME>MEMO THREE</STMTTRN>\n",
+        "",
+    )
+)
+
+
+def test_import_cross_year_backlog(tmp_path, monkeypatch):
+    """A closed-period entry older than the last assertion lands in the closing assertion's file."""
+    home = make_ledger_home(tmp_path, accounts_file=ROLLOVER_ACCOUNTS)
+    monkeypatch.setenv("LEDGER_HOME", str(home))
+    (home / "downloads" / "backlog.qfx").write_text(QFX_BACKLOG)
+    result = CliRunner().invoke(main, ["import", "--write"])
+    assert result.exit_code == 0, result.output
+    assert "closed before 2026-12-06" in result.output
+    assert not (home / "accounts/2025.beancount").exists()
+    text = (home / "accounts/2026.beancount").read_text()
+    entry_line = next(i for i, ln in enumerate(text.splitlines()) if ln.startswith("2025-11-15"))
+    balance_line = next(
+        i for i, ln in enumerate(text.splitlines()) if ln.startswith("2026-12-06 balance")
+    )
+    assert entry_line < balance_line
+
+
+def test_import_closed_entry_same_year(tmp_path, monkeypatch):
+    home = make_ledger_home(tmp_path, accounts_file=ROLLOVER_ACCOUNTS)
+    monkeypatch.setenv("LEDGER_HOME", str(home))
+    qfx = (
+        QFX.replace(
+            "<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261102<TRNAMT>12.34<FITID>FIT001<NAME>MEMO ONE</STMTTRN>",
+            "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261120<TRNAMT>-9.99<FITID>FIT020<NAME>LATE ITEM</STMTTRN>",
+        )
+        .replace(
+            "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261120<TRNAMT>-20.50<FITID>FIT002<NAME>MEMO TWO</STMTTRN>\n",
+            "",
+        )
+        .replace(
+            "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261201<TRNAMT>-3.25<FITID>FIT003<NAME>MEMO THREE</STMTTRN>\n",
+            "",
+        )
+    )
+    (home / "downloads" / "late.qfx").write_text(qfx)
+    result = CliRunner().invoke(main, ["import", "--write"])
+    assert result.exit_code == 0, result.output
+    assert "closed before 2026-12-06" in result.output
+    assert "re-check balance assertion 2026-12-06" in result.output
+    text = (home / "accounts/2026.beancount").read_text()
+    entry_line = next(i for i, ln in enumerate(text.splitlines()) if ln.startswith("2026-11-20"))
+    balance_line = next(
+        i for i, ln in enumerate(text.splitlines()) if ln.startswith("2026-12-06 balance")
+    )
+    assert entry_line < balance_line
+
+
+TWO_ACCOUNT_YAML = """
+accounts:
+  - bean_account: Assets:US:TestBank:Checking
+    org: TestBank
+    acctid_suffix: "1111"
+    section_name: Test Checking
+  - bean_account: Assets:US:TestBank:Savings
+    org: TestBank
+    acctid_suffix: "2222"
+"""
+
+
+def test_import_skips_account_without_section_name(tmp_path, monkeypatch):
+    home = make_ledger_home(tmp_path)
+    (home / "accounts.yaml").write_text(TWO_ACCOUNT_YAML)
+    monkeypatch.setenv("LEDGER_HOME", str(home))
+    (home / "downloads" / "checking.qfx").write_text(QFX)
+    savings_qfx = QFX.replace("<ACCTID>TEST1231111", "<ACCTID>TEST1232222")
+    (home / "downloads" / "savings.qfx").write_text(savings_qfx)
+    result = CliRunner().invoke(main, ["import"])
+    assert result.exit_code == 0, result.output
+    assert "*** Test Checking 2026-11" in result.output
+    assert "Assets:US:TestBank:Savings" in result.output
+    assert "savings.qfx: 3 new, 0 duplicate" in result.output
+    assert result.output.count("entries |") == 1  # only the checking account was planned

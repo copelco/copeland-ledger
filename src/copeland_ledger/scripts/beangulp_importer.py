@@ -129,7 +129,9 @@ class PlanError(Exception):
     """A planning error that aborts the import before anything is written."""
 
 
-def _load_journal(root_journal: Path) -> tuple[list[data.Transaction], dict[str, list[data.Balance]]]:
+def _load_journal(
+    root_journal: Path,
+) -> tuple[list[data.Transaction], dict[str, list[data.Balance]]]:
     """Load the journal once; exit 1 on parse errors. Returns transactions and balances per account."""
     loaded, errors, _options = loader.load_file(str(root_journal))
     parse_errors = [
@@ -173,9 +175,7 @@ def _collect_new_entries(
         extracted = beangulp_extract.extract_from_file(importer, filename, seen)
         importer.deduplicate(extracted, seen)
         fresh = [e for e in extracted if beangulp_extract.DUPLICATE not in e.meta]
-        file_counts.append(
-            (os.path.basename(filename), len(fresh), len(extracted) - len(fresh))
-        )
+        file_counts.append((os.path.basename(filename), len(fresh), len(extracted) - len(fresh)))
         seen.extend(extracted)
         if fresh:
             new_by_account.setdefault(account.bean_account, []).extend(fresh)
@@ -282,11 +282,7 @@ def _render_plan(
             if plan.period.closing is not None
             else plan.header_prefix
         )
-        rng = (
-            str(plan.first)
-            if plan.first == plan.last
-            else f"{plan.first}..{plan.last}"
-        )
+        rng = str(plan.first) if plan.first == plan.last else f"{plan.first}..{plan.last}"
         line = f"{rel}: {label} | {len(plan.period.entries)} entries | {rng}"
         if plan.boundaries:
             line += " | predicted boundaries: " + ", ".join(str(b) for b in plan.boundaries)
@@ -300,7 +296,9 @@ def _render_plan(
     return "\n".join(out)
 
 
-def _apply_plans(plans: list[Plan], created: list[Path], root_journal: Path, ledger_home: Path) -> None:
+def _apply_plans(
+    plans: list[Plan], created: list[Path], root_journal: Path, ledger_home: Path
+) -> None:
     """Splice every plan into its target file, then add include lines for new files."""
     by_target: dict[Path, list[tuple[int, int, list[str]]]] = {}
     for seq, plan in enumerate(plans):
@@ -344,18 +342,25 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
         plans: list[Plan] = []
         for account in accounts:
             entries = new_by_account.get(account.bean_account)
-            if entries:
-                plans.extend(
-                    _plan_periods(
-                        account,
-                        entries,
-                        balances_by_account.get(account.bean_account, []),
-                        root_journal,
-                    )
+            if not entries:
+                continue
+            if not account.section_name:
+                click.echo(
+                    f"warning: no section_name configured for {account.bean_account}; "
+                    "skipping account"
                 )
+                continue
+            plans.extend(
+                _plan_periods(
+                    account,
+                    entries,
+                    balances_by_account.get(account.bean_account, []),
+                    root_journal,
+                )
+            )
     except PlanError as error:
         click.echo(f"error: {error}", err=True)
-        raise SystemExit(1)
+        raise SystemExit(1) from None
 
     created: list[Path] = []
     for plan in plans:
