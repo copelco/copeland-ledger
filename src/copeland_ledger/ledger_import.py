@@ -104,9 +104,7 @@ class Ledger:
         )
         if balance is not None:
             # BALAMT already carries the beancount sign (negative for cards)
-            section += (
-                f"\n{balance.date} balance {account.bean_account}  {balance.amount} {balance.currency}"
-            )
+            section += f"\n{balance.date} balance {account.bean_account}  {balance.amount} {balance.currency}"
         lines = self._texts[path].splitlines()
         lines[index:index] = [*section.splitlines(), ""]
         self._texts[path] = "\n".join(lines) + "\n"
