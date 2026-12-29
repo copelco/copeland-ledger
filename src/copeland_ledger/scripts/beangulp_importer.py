@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import click
+import structlog
 import yaml
 from beangulp import _archive, _extract, _identify, _importer
 
@@ -9,6 +10,8 @@ from copeland_ledger.config import Account, Config
 from copeland_ledger.importers.pdf_archive import PdfArchiver
 from copeland_ledger.importers.qfx import QfxImporter
 from copeland_ledger.ledger_import import Ledger, LedgerError, Statement, read_statements
+
+logger = structlog.get_logger(__file__)
 
 
 @dataclass
@@ -106,7 +109,9 @@ def _add_statement(ledger: Ledger, statement: Statement) -> None:
     fresh = [e for e in statement.entries if e.date >= cutoff]
     skipped = len(statement.entries) - len(fresh)
     if skipped:
-        click.echo(f"{name}: skipped {skipped} entries before {cutoff}")
+        logger.info(
+            "Skipped entries already covered", file=name, skipped=skipped, cutoff=str(cutoff)
+        )
     if not fresh:
         return
 
@@ -114,7 +119,8 @@ def _add_statement(ledger: Ledger, statement: Statement) -> None:
         path, section = ledger.insert(account, fresh)
     except LedgerError as error:
         raise click.ClickException(f"{name}: {error}; nothing written") from error
-    click.echo(f"{name}: {len(fresh)} entries -> {path.name}\n{section}")
+    logger.info("Entries queued for insert", file=name, entries=len(fresh), target=path.name)
+    click.echo(section)
 
 
 if __name__ == "__main__":

@@ -145,7 +145,7 @@ def test_inserts_above_marker_and_rerun_is_noop(tmp_path, monkeypatch):
     first = ledger_text(home)
     assert first.index('"MEMO ONE"') < first.index('"MEMO THREE"') < first.index(MARKER)
     again = run_import(home, monkeypatch, "--write")
-    assert "skipped 3 entries" in again.output
+    assert "skipped=3" in again.output
     assert ledger_text(home) == first
 
 
@@ -153,7 +153,7 @@ def test_skips_entries_before_last_assertion(tmp_path, monkeypatch):
     accounts = DEFAULT_ACCOUNTS + "2026-11-20 balance Assets:US:TestBank:Checking  1 USD\n" + MARKER
     home = make_ledger_home(tmp_path, accounts_file=accounts)
     result = run_import(home, monkeypatch, "--write")
-    assert "skipped 1 entries" in result.output
+    assert "skipped=1" in result.output
     text = ledger_text(home)
     assert "2026-11-02" not in text
     assert '2026-11-20 * "MEMO TWO"' in text
