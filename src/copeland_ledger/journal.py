@@ -35,7 +35,9 @@ def _is_directive(line: str) -> bool:
     return line.split()[0] in _DIRECTIVE_KEYWORDS
 
 
-def resolve_open_insertion(text: str, section_name: str, start: dt.date, after_line: int | None) -> int:
+def resolve_open_insertion(
+    text: str, section_name: str, start: dt.date, after_line: int | None
+) -> int:
     """Find the 1-based line after which open-period entries should be spliced.
 
     Matches a section header line starting with
@@ -78,9 +80,7 @@ def format_entries(entries: list[data.Transaction]) -> str:
     """Serialize entries sorted by date, joined by one blank line, with all metadata stripped."""
     formatted = []
     for entry in sorted(entries, key=lambda e: e.date):
-        clean = entry._replace(
-            meta={}, postings=[p._replace(meta={}) for p in entry.postings]
-        )
+        clean = entry._replace(meta={}, postings=[p._replace(meta={}) for p in entry.postings])
         formatted.append(printer.format_entry(clean).rstrip("\n"))
     return "\n\n".join(formatted)
 
@@ -122,8 +122,8 @@ def ensure_include(root_text: str, rel_path: str) -> str:
     if line in lines:
         return root_text
     last_include = last_option = -1
-    for i, l in enumerate(lines):
-        stripped = l.strip()
+    for i, candidate in enumerate(lines):
+        stripped = candidate.strip()
         if stripped.startswith("include "):
             last_include = i
         elif stripped.startswith("option "):

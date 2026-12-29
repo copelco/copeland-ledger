@@ -1,4 +1,7 @@
 import datetime as dt
+from decimal import Decimal
+
+from beancount.core import data
 
 from copeland_ledger import sections
 
@@ -34,10 +37,6 @@ def test_predict_boundaries_crosses_year():
 
 # --- split_by_period ---
 
-from decimal import Decimal
-
-from beancount.core import data
-
 
 def txn(date, amount):
     posting = data.Posting(
@@ -66,7 +65,9 @@ def test_split_open_groups():
         entries, dt.date(2026, 10, 6), [dt.date(2026, 11, 6), dt.date(2026, 12, 6)]
     )
     assert [p.start for p in periods] == [
-        dt.date(2026, 10, 6), dt.date(2026, 11, 6), dt.date(2026, 12, 6)
+        dt.date(2026, 10, 6),
+        dt.date(2026, 11, 6),
+        dt.date(2026, 12, 6),
     ]
     assert all(p.closing is None for p in periods)
 

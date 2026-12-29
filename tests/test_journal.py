@@ -60,11 +60,13 @@ def test_resolve_creates_after_last_assertion():
 
 
 def test_insert_entries_strips_meta_and_sorts():
-    text = journal.insert_entries(TEXT, 4, [txn(dt.date(2026, 11, 8), 2), txn(dt.date(2026, 11, 2), 1)])
+    text = journal.insert_entries(
+        TEXT, 4, [txn(dt.date(2026, 11, 8), 2), txn(dt.date(2026, 11, 2), 1)]
+    )
     assert "filename" not in text
     lines = text.splitlines()
-    first = next(i for i, l in enumerate(lines) if l.startswith("2026-11-02 *"))
-    second = next(i for i, l in enumerate(lines) if l.startswith("2026-11-08 *"))
+    first = next(i for i, ln in enumerate(lines) if ln.startswith("2026-11-02 *"))
+    second = next(i for i, ln in enumerate(lines) if ln.startswith("2026-11-08 *"))
     assert first < second
 
 
@@ -76,13 +78,17 @@ def test_resolve_closed_insertion_before_assertion():
 def test_resolve_year_file_replaces_year():
     from pathlib import Path
 
-    assert journal.resolve_year_file(Path("accounts/2026.beancount"), 2027) == Path("accounts/2027.beancount")
+    assert journal.resolve_year_file(Path("accounts/2026.beancount"), 2027) == Path(
+        "accounts/2027.beancount"
+    )
 
 
 def test_resolve_year_file_without_year_unchanged():
     from pathlib import Path
 
-    assert journal.resolve_year_file(Path("accounts/main.beancount"), 2027) == Path("accounts/main.beancount")
+    assert journal.resolve_year_file(Path("accounts/main.beancount"), 2027) == Path(
+        "accounts/main.beancount"
+    )
 
 
 def test_ensure_include_adds_line():

@@ -128,9 +128,7 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
     root_journal = ledger_home / "ledger.beancount"
     loaded, errors, _options = loader.load_file(str(root_journal))
     parse_errors = [
-        e
-        for e in errors
-        if isinstance(e, (lexer.LexerError, grammar.ParserSyntaxError))
+        e for e in errors if isinstance(e, (lexer.LexerError, grammar.ParserSyntaxError))
     ]
     if parse_errors:
         for error in parse_errors:
@@ -143,7 +141,9 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
         if isinstance(entry, data.Balance):
             balances_by_account.setdefault(entry.account, []).append(entry)
 
-    importer_to_account = {id(imp): acct for imp, acct in zip(qfx_importers, accounts)}
+    importer_to_account = {
+        id(imp): acct for imp, acct in zip(qfx_importers, accounts, strict=False)
+    }
     seen: list[data.Directive] = list(ledger_transactions)
     file_counts: list[tuple[str, int, int]] = []
     new_by_account: dict[str, list[data.Transaction]] = {}
@@ -176,9 +176,7 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
             )
             raise SystemExit(1)
         entries.sort(key=lambda e: e.date)
-        balances = sorted(
-            balances_by_account.get(account.bean_account, []), key=lambda b: b.date
-        )
+        balances = sorted(balances_by_account.get(account.bean_account, []), key=lambda b: b.date)
         boundaries: list[dt.date] = []
         if len(balances) >= 3:
             anchor = sections.anchor_day([b.date for b in balances])
@@ -212,13 +210,9 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
             header_prefix = f"*** {account.section_name} {first:%Y-%m}"
             if period.closing is not None:
                 closing_balance = next(b for b in balances if b.date == period.closing)
-                line = journal.resolve_closed_insertion(
-                    target_text, closing_balance.meta["lineno"]
-                )
+                line = journal.resolve_closed_insertion(target_text, closing_balance.meta["lineno"])
                 block_lines = journal.format_entries(period.entries).splitlines()
-                recheck.append(
-                    f"{closing_balance.date} in {_relative(ledger_home, target)}"
-                )
+                recheck.append(f"{closing_balance.date} in {_relative(ledger_home, target)}")
             else:
                 after_line = None
                 for balance in reversed(balances):
@@ -229,7 +223,7 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
                     target_text, account.section_name, first, after_line
                 )
                 block_lines = journal.format_entries(period.entries).splitlines()
-                if not any(l.startswith(header_prefix) for l in target_text.splitlines()):
+                if not any(x.startswith(header_prefix) for x in target_text.splitlines()):
                     block_lines = [header_prefix, ""] + block_lines
             plans.append(
                 {
@@ -261,8 +255,10 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
             if period.closing is not None
             else plan["header_prefix"]
         )
-        rng = str(plan["first"]) if plan["first"] == plan["last"] else (
-            f"{plan['first']}..{plan['last']}"
+        rng = (
+            str(plan["first"])
+            if plan["first"] == plan["last"]
+            else (f"{plan['first']}..{plan['last']}")
         )
         out = f"{rel}: {label} | {len(period.entries)} entries | {rng}"
         if plan["boundaries"]:
@@ -280,9 +276,7 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
 
     by_target: dict[Path, list[tuple[int, int, list[str]]]] = {}
     for seq, plan in enumerate(plans):
-        by_target.setdefault(plan["target"], []).append(
-            (plan["line"], seq, plan["block_lines"])
-        )
+        by_target.setdefault(plan["target"], []).append((plan["line"], seq, plan["block_lines"]))
     for target, ops in by_target.items():
         text = target.read_text() if target.is_file() else NEW_YEAR_FILE_HEADER
         lines = text.splitlines()
