@@ -19,11 +19,18 @@ class LedgerError(Exception):
 
 
 @dataclass
+class Balance:
+    date: dt.date
+    amount: Decimal
+    currency: str
+
+
+@dataclass
 class Statement:
     name: str
     account: Account
     entries: list[data.Transaction]  # sorted by date
-    balance: tuple[dt.date, Decimal, str] | None = None
+    balance: Balance | None = None
 
 
 def read_statements(src, importers: list, accounts: list[Account]) -> list[Statement]:
@@ -43,7 +50,7 @@ def read_statements(src, importers: list, accounts: list[Account]) -> list[State
         stmt = getattr(importer, "statement", None)
         balance = None
         if stmt is not None and stmt.balance_amount is not None and stmt.balance_date is not None:
-            balance = (stmt.balance_date, stmt.balance_amount, stmt.currency)
+            balance = Balance(stmt.balance_date, stmt.balance_amount, stmt.currency)
         statements.append(Statement(os.path.basename(filename), account, entries, balance))
     return sorted(statements, key=lambda s: s.entries[0].date)
 
@@ -79,7 +86,7 @@ class Ledger:
         self,
         account: Account,
         entries: list[data.Transaction],
-        balance: tuple[dt.date, Decimal, str] | None = None,
+        balance: Balance | None = None,
     ) -> tuple[Path, str]:
         """Add a section above the account's marker. Return the file and the new text."""
         path, index = self._find_marker(account.bean_account)
@@ -95,12 +102,10 @@ class Ledger:
                 _render(entries),
             ]
         )
-        if balance:
-            date, amount, currency = balance
+        if balance is not None:
             # Liability accounts carry negative balances; OFX reports BALAMT positive
-            if account.bean_account.startswith("Liabilities"):
-                amount = -amount
-            section += f"\n{date} balance {account.bean_account}  {amount} {currency}"
+            amount = -balance.amount if account.bean_account.startswith("Liabilities") else balance.amount
+            section += f"\n{balance.date} balance {account.bean_account}  {amount} {balance.currency}"
         lines = self._texts[path].splitlines()
         lines[index:index] = [*section.splitlines(), ""]
         self._texts[path] = "\n".join(lines) + "\n"
