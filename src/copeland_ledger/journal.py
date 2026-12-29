@@ -2,9 +2,6 @@ import datetime as dt
 import re
 from pathlib import Path
 
-from beancount.core import data
-from beancount.parser import printer
-
 _DIRECTIVE_KEYWORDS = frozenset(
     {
         "option",
@@ -74,32 +71,6 @@ def resolve_open_insertion(
         if lines[j].strip():
             last = j
     return last + 1
-
-
-def format_entries(entries: list[data.Transaction]) -> str:
-    """Serialize entries sorted by date, joined by one blank line, with all metadata stripped."""
-    formatted = []
-    for entry in sorted(entries, key=lambda e: e.date):
-        clean = entry._replace(meta={}, postings=[p._replace(meta={}) for p in entry.postings])
-        formatted.append(printer.format_entry(clean).rstrip("\n"))
-    return "\n\n".join(formatted)
-
-
-def insert_entries(text: str, after_line: int, entries: list[data.Transaction]) -> str:
-    """Splice the entries, sorted by date and joined by blank lines, after the 1-based line after_line.
-
-    Entry and posting metadata are stripped before formatting so no comment
-    lines leak into the ledger.
-    """
-    block = format_entries(entries)
-    lines = text.splitlines()
-    lines[after_line:after_line] = block.splitlines()
-    return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
-
-
-def resolve_closed_insertion(text: str, closing_lineno: int) -> int:
-    """Line after which closed-period entries are spliced: immediately before the closing balance assertion."""
-    return closing_lineno - 1
 
 
 def resolve_year_file(source: Path, year: int) -> Path:
