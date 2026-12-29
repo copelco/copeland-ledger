@@ -119,3 +119,23 @@ def test_config_with_loans():
     assert mortgage.account_liability == "Liabilities:Mortgage"
     assert mortgage.account_interest_expense == "Expenses:Interest"
     assert mortgage.account_escrow == "Assets:Escrow"
+
+
+def test_account_with_section_name():
+    config = yaml.safe_load(
+        """
+        bean_account: Assets:US:TestBank:Checking
+        org: TestBank
+        acctid_suffix: "1111"
+        section_name: TestBank Checking
+        """
+    )
+    account = Account.model_validate(config)
+    assert account.section_name == "TestBank Checking"
+
+
+def test_account_section_name_defaults_to_none():
+    account = Account(
+        bean_account="Assets:US:TestBank:Checking", org="TestBank", acctid_suffix="1111"
+    )
+    assert account.section_name is None

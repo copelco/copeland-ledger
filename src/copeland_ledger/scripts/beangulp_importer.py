@@ -2,18 +2,24 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import click
+import structlog
 import yaml
 from beangulp import _archive, _extract, _identify, _importer
 
-from copeland_ledger.config import Config
+from copeland_ledger.config import Account, Config
 from copeland_ledger.importers.pdf_archive import PdfArchiver
 from copeland_ledger.importers.qfx import QfxImporter
+from copeland_ledger.ledger_import import Ledger, LedgerError, Statement, read_statements
+
+logger = structlog.get_logger(__file__)
 
 
 @dataclass
 class IngestWrapper:
     importers: list
     hooks: list | None = None
+    accounts: list[Account] | None = None
+    raw_importers: list | None = None
 
 
 @click.group()
@@ -43,16 +49,23 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
 
     ledger_config = Config.model_validate(yaml.safe_load(config.read_text()))
     accounts = ledger_config.accounts
-    raw_importers = [
+    qfx_importers = [
         QfxImporter(
             bean_account=account.bean_account,
             org=account.org,
             acctid_suffix=account.acctid_suffix,
         )
         for account in accounts
-    ] + [PdfArchiver(config=account) for account in accounts]
+    ]
+    pdf_archivers = [PdfArchiver(config=account) for account in accounts]
+    raw_importers = qfx_importers + pdf_archivers
     importers = [_importer(i) for i in raw_importers]
-    ctx.obj = IngestWrapper(importers=importers, hooks=[])
+    ctx.obj = IngestWrapper(
+        importers=importers,
+        hooks=[],
+        accounts=accounts,
+        raw_importers=qfx_importers,
+    )
 
     # Inject dynamic default arguments for the native beangulp subcommands
     downloads = (str(ledger_home / "downloads"),)
@@ -63,12 +76,51 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
             "src": downloads,
             "destination": str(ledger_home / "documents"),
         },
+        "import": {"src": downloads},
     }
 
 
 main.add_command(_identify, name="identify")
 main.add_command(_extract, name="extract")
 main.add_command(_archive, name="archive")
+
+
+@main.command("import")
+@click.argument("src", nargs=-1, type=click.Path(exists=True))
+@click.option("--write", is_flag=True, default=False, help="Apply the plan to the ledger files.")
+@click.pass_context
+def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
+    """Insert new transactions above each account's insert-entry marker.
+
+    Dry run by default. Entries already covered by a balance assertion or an
+    earlier import are skipped.
+    """
+    ledger = Ledger(ctx.parent.params["ledger_home"] / "accounts")
+    for statement in read_statements(src, ctx.obj.raw_importers, ctx.obj.accounts):
+        _add_statement(ledger, statement)
+    if write:
+        ledger.save()
+
+
+def _add_statement(ledger: Ledger, statement: Statement) -> None:
+    """Add one statement to the ledger and report what happened."""
+    name, account = statement.name, statement.account
+    cutoff = ledger.cutoff(account.bean_account)
+    fresh = [e for e in statement.entries if e.date >= cutoff]
+    skipped = len(statement.entries) - len(fresh)
+    if skipped:
+        logger.info(
+            "Skipped entries already covered", file=name, skipped=skipped, cutoff=str(cutoff)
+        )
+    if not fresh:
+        return
+
+    try:
+        path, section = ledger.insert(account, fresh, statement.balance)
+    except LedgerError as error:
+        raise click.ClickException(f"{name}: {error}; nothing written") from error
+    logger.info("Entries queued for insert", file=name, entries=len(fresh), target=path.name)
+    click.echo(section)
 
 
 if __name__ == "__main__":
