@@ -56,10 +56,17 @@ def transform_statement(ofx_statement: CCSTMTRS) -> Statement:
     ]
     # Sort transactions by date
     transactions = sorted(transactions, key=lambda t: t.date_posted)
+    # ofxtools Aggregates are list subclasses: an empty ledger balance is falsy,
+    # so test identity, not truthiness.
+    ledgerbal = getattr(ofx_statement, "ledgerbal", None)
     statement = Statement(
         currency=currency,
         acct_id=ofx_statement.account.acctid,
         transactions=transactions,
+        balance_amount=ledgerbal.balamt if ledgerbal is not None else None,
+        balance_date=ledgerbal.dtasof.date()
+        if ledgerbal is not None and ledgerbal.dtasof
+        else None,
     )
     logger.debug("Loaded statement", statement=statement)
     return statement

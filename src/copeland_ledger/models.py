@@ -23,6 +23,8 @@ class Statement(BaseModel):
     acct_id: str
     currency: str
     transactions: list[Transaction] = Field(repr=False)
+    balance_amount: Decimal | None = None
+    balance_date: dt.date | None = None
 
     def as_dataframe(self) -> pd.DataFrame:
         """Return the statement as a pandas DataFrame."""

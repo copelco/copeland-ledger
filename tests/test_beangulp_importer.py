@@ -182,3 +182,42 @@ def test_new_year_needs_marker_moved(tmp_path, monkeypatch):
     result = run_import(home, monkeypatch, "--write", qfx=QFX_2027)
     assert result.exit_code == 1
     assert "move the marker" in result.output
+
+
+# --- balance assertions ---
+
+LIABILITY_YAML = """
+accounts:
+  - bean_account: Liabilities:US:TestBank:Card
+    org: TestBank
+    acctid_suffix: "2222"
+    section_name: Test Card
+"""
+
+QFX_CARD = QFX.replace("<ACCTID>TEST1231111", "<ACCTID>TEST1232222")
+
+LIABILITY_ACCOUNTS = (
+    '*** Test Card 2026-10-\n'
+    '2000-01-01 custom "fava-option" "insert-entry" "^Liabilities:US:TestBank:Card$"\n'
+)
+
+
+def test_insert_writes_balance_assertion(tmp_path, monkeypatch):
+    home = make_ledger_home(tmp_path, accounts_file=DEFAULT_ACCOUNTS + MARKER)
+    assert run_import(home, monkeypatch, "--write").exit_code == 0
+    lines = ledger_text(home).splitlines()
+    bal_line = '2026-12-01 balance Assets:US:TestBank:Checking  100.00 USD'
+    entry = next(i for i, ln in enumerate(lines) if ln.startswith('2026-12-01 *'))
+    bal = lines.index(bal_line)
+    marker = lines.index(MARKER.strip())
+    assert entry < bal < marker
+
+
+def test_insert_writes_negative_assertion_for_liability(tmp_path, monkeypatch):
+    home = make_ledger_home(tmp_path, accounts_file=LIABILITY_ACCOUNTS)
+    (home / "accounts.yaml").write_text(LIABILITY_YAML)
+    monkeypatch.setenv("LEDGER_HOME", str(home))
+    (home / "downloads" / "test.qfx").write_text(QFX_CARD)
+    result = CliRunner().invoke(main, ["import", "--write"])
+    assert result.exit_code == 0, result.output
+    assert "2026-12-01 balance Liabilities:US:TestBank:Card  -100.00 USD" in ledger_text(home)

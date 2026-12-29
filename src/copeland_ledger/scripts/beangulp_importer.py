@@ -116,7 +116,7 @@ def _add_statement(ledger: Ledger, statement: Statement) -> None:
         return
 
     try:
-        path, section = ledger.insert(account, fresh)
+        path, section = ledger.insert(account, fresh, statement.balance)
     except LedgerError as error:
         raise click.ClickException(f"{name}: {error}; nothing written") from error
     logger.info("Entries queued for insert", file=name, entries=len(fresh), target=path.name)

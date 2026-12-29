@@ -4,6 +4,7 @@ import datetime as dt
 import os
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from beancount.core import data
@@ -22,6 +23,7 @@ class Statement:
     name: str
     account: Account
     entries: list[data.Transaction]  # sorted by date
+    balance: tuple[dt.date, Decimal, str] | None = None
 
 
 def read_statements(src, importers: list, accounts: list[Account]) -> list[Statement]:
@@ -38,7 +40,11 @@ def read_statements(src, importers: list, accounts: list[Account]) -> list[State
             continue
         account = accounts[importers.index(importer)]
         entries = sorted(entries, key=lambda e: e.date)
-        statements.append(Statement(os.path.basename(filename), account, entries))
+        stmt = getattr(importer, "statement", None)
+        balance = None
+        if stmt is not None and stmt.balance_amount is not None and stmt.balance_date is not None:
+            balance = (stmt.balance_date, stmt.balance_amount, stmt.currency)
+        statements.append(Statement(os.path.basename(filename), account, entries, balance))
     return sorted(statements, key=lambda s: s.entries[0].date)
 
 
@@ -69,7 +75,12 @@ class Ledger:
                 covered.append(dt.date.fromisoformat(through) + dt.timedelta(days=1))
         return max(covered)
 
-    def insert(self, account: Account, entries: list[data.Transaction]) -> tuple[Path, str]:
+    def insert(
+        self,
+        account: Account,
+        entries: list[data.Transaction],
+        balance: tuple[dt.date, Decimal, str] | None = None,
+    ) -> tuple[Path, str]:
         """Add a section above the account's marker. Return the file and the new text."""
         path, index = self._find_marker(account.bean_account)
         first, last = entries[0].date, entries[-1].date
@@ -84,6 +95,12 @@ class Ledger:
                 _render(entries),
             ]
         )
+        if balance:
+            date, amount, currency = balance
+            # Liability accounts carry negative balances; OFX reports BALAMT positive
+            if account.bean_account.startswith("Liabilities"):
+                amount = -amount
+            section += f"\n{date} balance {account.bean_account}  {amount} {currency}"
         lines = self._texts[path].splitlines()
         lines[index:index] = [*section.splitlines(), ""]
         self._texts[path] = "\n".join(lines) + "\n"
