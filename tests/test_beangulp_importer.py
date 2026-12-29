@@ -194,7 +194,9 @@ accounts:
     section_name: Test Card
 """
 
-QFX_CARD = QFX.replace("<ACCTID>TEST1231111", "<ACCTID>TEST1232222")
+QFX_CARD = QFX.replace("<ACCTID>TEST1231111", "<ACCTID>TEST1232222").replace(
+    "<BALAMT>100.00", "<BALAMT>-100.00"
+)
 
 LIABILITY_ACCOUNTS = (
     "*** Test Card 2026-10-\n"
