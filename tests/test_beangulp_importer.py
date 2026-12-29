@@ -215,6 +215,8 @@ def test_insert_writes_balance_assertion(tmp_path, monkeypatch):
     bal = lines.index(bal_line)
     marker = lines.index(MARKER.strip())
     assert entry < bal < marker
+    # A blank line separates the assertion from the last entry
+    assert lines[bal - 1] == ""
 
 
 def test_insert_writes_negative_assertion_for_liability(tmp_path, monkeypatch):
