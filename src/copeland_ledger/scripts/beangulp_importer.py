@@ -1,21 +1,14 @@
-import datetime as dt
-import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import click
 import yaml
-from beancount.core import data
-from beancount.parser import parser, printer
 from beangulp import _archive, _extract, _identify, _importer
-from beangulp import extract as beangulp_extract
-from beangulp import identify as beangulp_identify
-from beangulp import utils as beangulp_utils
 
 from copeland_ledger.config import Account, Config
 from copeland_ledger.importers.pdf_archive import PdfArchiver
 from copeland_ledger.importers.qfx import QfxImporter
+from copeland_ledger.ledger_import import Ledger, LedgerError, Statement, read_statements
 
 
 @dataclass
@@ -89,49 +82,6 @@ main.add_command(_extract, name="extract")
 main.add_command(_archive, name="archive")
 
 
-def _find_marker(texts: dict[Path, str], account: str) -> tuple[Path, int]:
-    """File and line index of the account's one insert-entry marker."""
-    pattern = re.compile(r'^\d{4}-\d{2}-\d{2} custom "fava-option" "insert-entry" "([^"]*)"')
-    found = [
-        (path, i)
-        for path, text in texts.items()
-        for i, line in enumerate(text.splitlines())
-        if (m := pattern.match(line)) and m[1] == f"^{account}$"
-    ]
-    if len(found) != 1:
-        raise click.ClickException(
-            f'{account}: expected one insert-entry marker for "^{account}$", found {len(found)}'
-        )
-    return found[0]
-
-
-def _cutoff(texts: dict[Path, str], account: str) -> dt.date:
-    """First date not already covered by a balance assertion or an earlier import."""
-    dates = [dt.date.min]
-    imported = re.compile(rf"^; imported {re.escape(account)} through (\S+)$", re.MULTILINE)
-    for text in texts.values():
-        entries, _, _ = parser.parse_string(text)
-        # An assertion applies at the start of its day, so that day is still new.
-        dates += [e.date for e in entries if isinstance(e, data.Balance) and e.account == account]
-        dates += [dt.date.fromisoformat(d) + dt.timedelta(days=1) for d in imported.findall(text)]
-    return max(dates)
-
-
-def _format_entries(entries: list) -> str:
-    """Render new entries with beancount's printer, without importer metadata."""
-    rendered = []
-    for entry in entries:
-        postings = [p._replace(meta=None) for p in entry.postings]
-        rendered.append(printer.format_entry(entry._replace(meta={}, postings=postings)).strip())
-    return "\n\n".join(rendered)
-
-
-def _write_atomic(path: Path, text: str) -> None:
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_text(text, encoding="utf-8")
-    os.replace(temp, path)
-
-
 @main.command("import")
 @click.argument("src", nargs=-1, type=click.Path(exists=True))
 @click.option("--write", is_flag=True, default=False, help="Apply the plan to the ledger files.")
@@ -142,57 +92,29 @@ def import_command(ctx: click.Context, src: tuple[str, ...], write: bool):
     Dry run by default. Entries already covered by a balance assertion or an
     earlier import are skipped.
     """
-    accounts_dir: Path = ctx.parent.params["ledger_home"] / "accounts"
-    texts = {
-        path: path.read_text(encoding="utf-8")
-        for path in sorted(accounts_dir.glob("*.beancount"))
-        if not path.name.endswith(".prices.beancount")
-    }
-    importers: list = ctx.obj.raw_importers or []
-    to_account = dict(zip(map(id, importers), ctx.obj.accounts or [], strict=True))
-
-    statements = []
-    for filename in beangulp_utils.walk(list(src)):
-        if os.path.getsize(filename) > beangulp_identify.FILE_TOO_LARGE_THRESHOLD:
-            continue
-        importer = beangulp_identify.identify(importers, filename)
-        if importer is None:
-            continue
-        entries = beangulp_extract.extract_from_file(importer, filename, [])
-        if entries:
-            entries.sort(key=lambda e: e.date)
-            statements.append((os.path.basename(filename), to_account[id(importer)], entries))
-
-    changed: set[Path] = set()
-    # Oldest export first, so an overlapping newer one only adds what follows.
-    for name, account, entries in sorted(statements, key=lambda s: s[2][0].date):
-        if not account.section_name:
-            click.echo(f"warning: {name}: no section_name for {account.bean_account}; skipped")
-            continue
-        cutoff = _cutoff(texts, account.bean_account)
-        fresh = [e for e in entries if e.date >= cutoff]
-        if len(fresh) < len(entries):
-            click.echo(f"{name}: skipped {len(entries) - len(fresh)} entries before {cutoff}")
-        if not fresh:
-            continue
-        target, at = _find_marker(texts, account.bean_account)
-        first, final = fresh[0].date, fresh[-1].date
-        if target.stem != str(final.year):
-            raise click.ClickException(
-                f"{name}: move the marker to {final.year}.beancount first; nothing written"
-            )
-        header = f"*** {account.section_name} {first:%Y-%m}"
-        comment = f"; imported {account.bean_account} through {final}"
-        block = f"{header}\n{comment}\n{_format_entries(fresh)}"
-        lines = texts[target].splitlines()
-        lines[at:at] = [*block.splitlines(), ""]
-        texts[target] = "\n".join(lines) + "\n"
-        changed.add(target)
-        click.echo(f"{name}: {len(fresh)} entries -> {target.name}\n{block}")
-
+    ledger = Ledger(ctx.parent.params["ledger_home"] / "accounts")
+    for statement in read_statements(src, ctx.obj.raw_importers, ctx.obj.accounts):
+        _add_statement(ledger, statement)
     if write:
-        for path in sorted(changed):
-            _write_atomic(path, texts[path])
+        ledger.save()
+
+
+def _add_statement(ledger: Ledger, statement: Statement) -> None:
+    """Add one statement to the ledger and report what happened."""
+    name, account = statement.name, statement.account
+    cutoff = ledger.cutoff(account.bean_account)
+    fresh = [e for e in statement.entries if e.date >= cutoff]
+    skipped = len(statement.entries) - len(fresh)
+    if skipped:
+        click.echo(f"{name}: skipped {skipped} entries before {cutoff}")
+    if not fresh:
+        return
+
+    try:
+        path, section = ledger.insert(account, fresh)
+    except LedgerError as error:
+        raise click.ClickException(f"{name}: {error}; nothing written") from error
+    click.echo(f"{name}: {len(fresh)} entries -> {path.name}\n{section}")
 
 
 if __name__ == "__main__":
