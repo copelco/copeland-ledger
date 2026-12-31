@@ -4,7 +4,7 @@ This file provides guidance when working with code in this repository.
 
 ## Project Overview
 
-dsd-pythonanywhere is a tool for tracking expenses using beancount.
+copeland-ledger is a tool for tracking expenses using beancount.
 
 ## Development Commands
 
