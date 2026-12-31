@@ -1,0 +1,44 @@
+2020-01-01 open Assets:Bank:Checking
+2020-01-01 open Assets:Bank:Savings
+2020-01-01 open Assets:Retirement:Fund
+2020-01-01 open Assets:Retirement:Fund:Cash
+2020-01-01 open Assets:Retirement:Fund:TICKERA
+2020-01-01 open Assets:Old:Account
+2020-01-01 open Income:Salary
+2022-01-01 close Assets:Old:Account
+
+2023-01-15 * "Salary"
+  Assets:Bank:Checking  100.00 USD
+  Income:Salary        -100.00 USD
+
+2023-01-31 balance Assets:Bank:Checking  100.00 USD
+
+2023-02-15 * "Salary"
+  Assets:Bank:Checking   50.00 USD
+  Income:Salary         -50.00 USD
+
+2023-02-28 balance Assets:Bank:Checking  150.00 USD
+
+2023-03-15 * "Salary"
+  Assets:Bank:Checking   25.00 USD
+  Income:Salary         -25.00 USD
+
+2021-06-30 * "Old activity"
+  Assets:Old:Account   10.00 USD
+  Income:Salary       -10.00 USD
+
+2021-07-01 balance Assets:Old:Account  10.00 USD
+
+2023-04-30 * "Retirement deposit"
+  Assets:Retirement:Fund:Cash   100.00 USD
+  Income:Salary                -100.00 USD
+
+2023-06-30 price TICKERA  99.00 USD
+
+2023-06-30 * "Retirement buy"
+  Assets:Retirement:Fund:Cash          -99.00 USD
+  Assets:Retirement:Fund:TICKERA       1.00 TICKERA {99.00 USD}
+
+2023-07-01 balance Assets:Retirement:Fund  1.00 TICKERA
+
+2023-05-31 balance Assets:Bank:Savings  999.00 USD

@@ -14,11 +14,12 @@ class Account(BaseModel):
     Config for an account to import transactions from.
 
     Sample account YAML:
-        bean_account: Assets:US:Amex:Checking
-        org: Amex
+        bean_account: Assets:Example:FirstBank:Checking
+        org: First Bank
         acctid_suffix: "1111"
         pdf_archive:
-            org: American Express
+            org: First Bank
+        cadence: monthly  # optional; "quarterly" relaxes the stale threshold
     """
 
     bean_account: str
@@ -26,6 +27,7 @@ class Account(BaseModel):
     acctid_suffix: str
     pdf_archive: PdfArchive | None = None
     section_name: str | None = None
+    cadence: str | None = None
 
 
 class Loan(BaseModel):
