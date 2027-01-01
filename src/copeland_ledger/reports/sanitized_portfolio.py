@@ -245,13 +245,14 @@ def render_markdown(report: PortfolioReport) -> str:
     for name in sorted(rollup, key=lambda n: (-round(rollup[n], 1), n)):
         lines.append(f"| {name} | {round(rollup[name], 1):.1f}% |")
 
-    lines += ["", "## Positions", ""]
+    lines += [
+        "",
+        "## Positions",
+        "",
+        "| account | ticker | asset_class | pct_of_total | pct_of_account | unrealized_gain_pct |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
     for account in accounts:
-        lines += [f"### {account.label} (tax_type: {account.tax_type})", ""]
-        lines += [
-            "| ticker | asset_class | pct_of_total | pct_of_account | unrealized_gain_pct |",
-            "| --- | --- | --- | --- | --- |",
-        ]
         for position in account.positions:
             gain = (
                 f"{position.unrealized_gain_pct:+.1f}%"
@@ -261,7 +262,7 @@ def render_markdown(report: PortfolioReport) -> str:
             asset_class = position.asset_class or "-"
             ticker = "cash" if position.ticker == report.base_currency else position.ticker
             lines.append(
-                f"| {ticker} | {asset_class}"
+                f"| {account.label} | {ticker} | {asset_class}"
                 f" | {position.weight_pct_of_total:.1f}%"
                 f" | {position.weight_pct_of_account:.1f}% | {gain} |"
             )

@@ -157,6 +157,15 @@ def test_render_markdown_asset_class_rollup():
     assert "us_stock" in text
 
 
+def test_render_markdown_single_positions_table():
+    report, _ = build_portfolio(load_entries(), load_map())
+    text = render_markdown(report)
+    # One flat positions table with an account column, not one table per account.
+    assert text.count("| ticker |") == 1
+    assert text.count("### ") == 0
+    assert "| account | ticker |" in text
+
+
 def _tokens(entries):
     return redaction_tokens(entries, "USD")
 
