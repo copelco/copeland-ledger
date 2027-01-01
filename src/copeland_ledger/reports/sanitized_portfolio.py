@@ -3,44 +3,20 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path
 
-import yaml
 from beancount.core import data
 from beancount.core import position as beancount_position
 from beancount.core import prices as beancount_prices
 from beancount.core.convert import convert_position, get_cost
 from beancount.core.inventory import Amount, Position
-from pydantic import BaseModel
 
+from copeland_ledger.config import Account, Config
 from copeland_ledger.reports.common import closed_accounts
 
 # Words that appear in account paths but carry no identity.
 GENERIC_SEGMENTS = {"Assets", "Liabilities", "Equity", "Expenses", "Income", "US", "Cash"}
 # Common ISO-4217 codes the gate rejects outright; tickers must never be added here.
 CURRENCY_CODES = {"USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "SEK", "NOK", "NZD", "MXN"}
-
-
-class MappedAccount(BaseModel):
-    """One statement account (by prefix) and how to label it in the report."""
-
-    prefix: str
-    tax_type: str
-    taxable: bool = False
-    owner: str | None = None
-    positions: dict[str, str] = {}
-
-
-class PortfolioMap(BaseModel):
-    """The local portfolio_map.yaml: which accounts are investments and how to label them."""
-
-    base_currency: str
-    investment_prefixes: list[str]
-    accounts: list[MappedAccount]
-
-
-def load_portfolio_map(path: Path) -> PortfolioMap:
-    return PortfolioMap.model_validate(yaml.safe_load(Path(path).read_text()))
 
 
 @dataclass(frozen=True)
@@ -72,32 +48,37 @@ def _in_scope(account: str, prefixes: Sequence[str]) -> bool:
     return any(account == prefix or account.startswith(prefix + ":") for prefix in prefixes)
 
 
-def _resolve(mapping: PortfolioMap, account: str) -> MappedAccount:
+def _resolve(investment_accounts: Sequence[Account], account: str) -> Account:
     """Longest-prefix match for a scoped account; fail closed when unmapped."""
     matches = [
         mapped
-        for mapped in mapping.accounts
-        if account == mapped.prefix or account.startswith(mapped.prefix + ":")
+        for mapped in investment_accounts
+        if account == mapped.bean_account or account.startswith(mapped.bean_account + ":")
     ]
     if not matches:
         raise ValueError(
-            f"unmapped investment account {account!r}: add a matching prefix to portfolio_map.yaml"
+            f"unmapped investment account {account!r}: set tax_type on it in accounts.yaml"
         )
-    return max(matches, key=lambda mapped: len(mapped.prefix))
+    return max(matches, key=lambda mapped: len(mapped.bean_account))
 
 
 def build_portfolio(
-    entries: Sequence[data.Directive], mapping: PortfolioMap
+    entries: Sequence[data.Directive], config: Config
 ) -> tuple[PortfolioReport, list[str]]:
     """Build the percentage-only portfolio report. Returns (report, warnings)."""
+    if config.base_currency is None:
+        raise ValueError("base_currency is not set in accounts.yaml")
+    if not config.investment_prefixes:
+        raise ValueError("investment_prefixes is not set in accounts.yaml")
     warnings: list[str] = []
+    investment_accounts = [account for account in config.accounts if account.tax_type]
     open_accounts = {e.account for e in entries if isinstance(e, data.Open)} - closed_accounts(
         entries
     )
     scoped = {
-        account for account in open_accounts if _in_scope(account, mapping.investment_prefixes)
+        account for account in open_accounts if _in_scope(account, config.investment_prefixes)
     }
-    resolution = {account: _resolve(mapping, account) for account in scoped}
+    resolution = {account: _resolve(investment_accounts, account) for account in scoped}
 
     price_map = beancount_prices.build_price_map(entries)
 
@@ -119,10 +100,10 @@ def build_portfolio(
     sub_values: dict[str, list[tuple[str, float, float]]] = {}
     for (account, commodity), net_number in sorted(units.items()):
         value = convert_position(
-            Position(Amount(net_number, commodity)), mapping.base_currency, price_map
+            Position(Amount(net_number, commodity)), config.base_currency, price_map
         )
-        if value.currency != mapping.base_currency:
-            raise ValueError(f"no price to convert {commodity} to {mapping.base_currency}")
+        if value.currency != config.base_currency:
+            raise ValueError(f"no price to convert {commodity} to {config.base_currency}")
         cost = costs.get((account, commodity)) or value.number
         if value.number < 0:
             warnings.append(f"skipping negative balance account {account}")
@@ -139,19 +120,19 @@ def build_portfolio(
     by_mapped: dict[str, list[tuple[str, float, float]]] = {}
     for account in sorted(sub_values):
         mapped = resolution[account]
-        by_mapped.setdefault(mapped.prefix, []).extend(sub_values[account])
+        by_mapped.setdefault(mapped.bean_account, []).extend(sub_values[account])
 
     accounts: list[AccountReport] = []
     for prefix in sorted(by_mapped):
-        mapped = next(m for m in mapping.accounts if m.prefix == prefix)
+        mapped = next(a for a in investment_accounts if a.bean_account == prefix)
         values = by_mapped[prefix]
         account_value = sum(value for _, value, _ in values)
         positions = [
             PositionReport(
                 ticker=commodity,
                 asset_class=(
-                    mapped.positions.get(commodity)
-                    or ("cash" if commodity == mapping.base_currency else None)
+                    config.asset_classes.get(commodity)
+                    or ("cash" if commodity == config.base_currency else None)
                 ),
                 weight_pct_of_total=round(float(100 * value / total), 1),
                 weight_pct_of_account=round(float(100 * value / account_value), 1),
@@ -163,9 +144,14 @@ def build_portfolio(
             )
             for commodity, value, cost in sorted(values)
         ]
+        for position in positions:
+            if position.asset_class is None:
+                warnings.append(
+                    f"unclassified ticker {position.ticker}: add it to asset_classes in accounts.yaml"
+                )
         accounts.append(
             AccountReport(
-                prefix=mapped.prefix,
+                prefix=mapped.bean_account,
                 label="",
                 tax_type=mapped.tax_type,
                 owner=mapped.owner,
@@ -188,7 +174,7 @@ def build_portfolio(
         seen[base] = seen.get(base, 0) + 1
         label = base if seen[base] == 1 else f"{base}-{seen[base]}"
         labeled.append(replace(account, label=label))
-    return PortfolioReport(accounts=labeled, base_currency=mapping.base_currency), warnings
+    return PortfolioReport(accounts=labeled, base_currency=config.base_currency), warnings
 
 
 def redaction_tokens(entries: Sequence[data.Directive], base_currency: str) -> set[str]:

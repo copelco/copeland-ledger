@@ -1,20 +1,20 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from beancount import loader
 
+from copeland_ledger.config import Config
 from copeland_ledger.reports.sanitized_portfolio import (
-    MappedAccount,
     assert_sanitized,
     build_portfolio,
-    load_portfolio_map,
     redaction_tokens,
     render_markdown,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LEDGER = FIXTURES / "synthetic_portfolio.beancount"
-MAP = FIXTURES / "portfolio_map.yaml"
+ACCOUNTS = FIXTURES / "portfolio_accounts.yaml"
 
 
 def load_entries():
@@ -23,25 +23,34 @@ def load_entries():
     return entries
 
 
-def load_map():
-    return load_portfolio_map(MAP)
+def load_config():
+    return Config.model_validate(yaml.safe_load(ACCOUNTS.read_text()))
 
 
-def test_map_fixture_loads():
-    mapping = load_map()
-    assert mapping.investment_prefixes == ["Assets:Test:Brokerage", "Assets:Test:Retirement"]
-    brokerage = next(a for a in mapping.accounts if a.prefix == "Assets:Test:Brokerage")
+def test_config_loads():
+    config = load_config()
+    assert config.base_currency == "USD"
+    assert config.investment_prefixes == ["Assets:Test:Brokerage", "Assets:Test:Retirement"]
+    assert config.asset_classes == {
+        "AAA": "us_stock_index",
+        "BBB": "us_stock",
+        "CCC": "us_stock_index",
+        "DDD": "global_stock_index",
+    }
+    brokerage = next(a for a in config.accounts if a.bean_account == "Assets:Test:Brokerage")
     assert brokerage.tax_type == "taxable"
     assert brokerage.taxable is True
     assert brokerage.owner == "owner_1"
-    assert brokerage.positions == {"AAA": "us_stock_index", "BBB": "us_stock"}
-    roth = next(a for a in mapping.accounts if a.prefix == "Assets:Test:Retirement:RothIRA")
+    roth = next(a for a in config.accounts if a.bean_account == "Assets:Test:Retirement:RothIRA")
     assert roth.taxable is False
     assert roth.owner == "owner_2"
+    home = next(a for a in config.accounts if a.bean_account == "Assets:Test:Home")
+    assert home.tax_type is None
+    assert home.acctid_suffix is None
 
 
 def test_report_covers_mapped_accounts_only():
-    report, warnings = build_portfolio(load_entries(), load_map())
+    report, warnings = build_portfolio(load_entries(), load_config())
     assert [a.prefix for a in report.accounts] == [
         "Assets:Test:Brokerage",
         "Assets:Test:Retirement:Pretax401k",
@@ -52,14 +61,15 @@ def test_report_covers_mapped_accounts_only():
 
 
 def test_unmapped_account_fails_closed():
-    mapping = load_map()
-    mapping.accounts = [a for a in mapping.accounts if a.prefix != "Assets:Test:Retirement:RothIRA"]
+    config = load_config()
+    roth = next(a for a in config.accounts if a.bean_account == "Assets:Test:Retirement:RothIRA")
+    roth.tax_type = None
     with pytest.raises(ValueError, match="RothIRA"):
-        build_portfolio(load_entries(), mapping)
+        build_portfolio(load_entries(), config)
 
 
 def test_negative_balance_skipped_with_warning():
-    report, warnings = build_portfolio(load_entries(), load_map())
+    report, warnings = build_portfolio(load_entries(), load_config())
     brokerage = next(a for a in report.accounts if a.prefix == "Assets:Test:Brokerage")
     # The short position is skipped; the positive cash balance is kept.
     assert all(p.ticker != "EEE" for p in brokerage.positions)
@@ -68,12 +78,12 @@ def test_negative_balance_skipped_with_warning():
 
 
 def test_weights_sum_to_100():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     assert round(sum(a.weight_pct for a in report.accounts), 1) == 100.0
 
 
 def test_valuation_uses_latest_prices():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     by_prefix = {a.prefix: a for a in report.accounts}
     # AAA 150 @ 60 = 9000, BBB 10 @ 150 = 1500, cash 10250, CCC 1000 @ 12 = 12000, DDD 100 @ 50 = 5000;
     # total 37750, negative short excluded.
@@ -86,7 +96,7 @@ def test_valuation_uses_latest_prices():
 
 
 def test_unrealized_gain_pct_only_for_taxable():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     by_prefix = {a.prefix: a for a in report.accounts}
     # AAA: two lots, cost 8750, value 9000 -> +2.9%; BBB: cost 2000, value 1500 -> -25.0%; cash: 0.0%.
     gains = {p.ticker: p.unrealized_gain_pct for p in by_prefix["Assets:Test:Brokerage"].positions}
@@ -97,7 +107,7 @@ def test_unrealized_gain_pct_only_for_taxable():
 
 
 def test_asset_class_from_map():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     brokerage = next(a for a in report.accounts if a.prefix == "Assets:Test:Brokerage")
     classes = {p.ticker: p.asset_class for p in brokerage.positions}
     assert classes == {"AAA": "us_stock_index", "BBB": "us_stock", "USD": "cash"}
@@ -108,11 +118,11 @@ def test_missing_price_fails_loudly():
 
     entries = [e for e in load_entries() if not (isinstance(e, d.Price) and e.currency == "BBB")]
     with pytest.raises(ValueError, match="BBB"):
-        build_portfolio(entries, load_map())
+        build_portfolio(entries, load_config())
 
 
 def test_labels_are_derived_not_raw_prefixes():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     by_prefix = {a.prefix: a for a in report.accounts}
     assert by_prefix["Assets:Test:Brokerage"].label == "taxable (owner_1)"
     assert by_prefix["Assets:Test:Retirement:Pretax401k"].label == "pretax_401k (owner_1)"
@@ -120,20 +130,29 @@ def test_labels_are_derived_not_raw_prefixes():
 
 
 def test_label_dedup_suffix():
-    mapping = load_map()
-    # Map the home account as a second taxable (owner_1) account.
-    mapping.investment_prefixes.append("Assets:Test:Home")
-    mapping.accounts.append(
-        MappedAccount(prefix="Assets:Test:Home", tax_type="taxable", owner="owner_1")
-    )
-    report, _ = build_portfolio(load_entries(), mapping)
+    config = load_config()
+    # Mark the home account as a second taxable (owner_1) account and scope it in.
+    home = next(a for a in config.accounts if a.bean_account == "Assets:Test:Home")
+    home.tax_type = "taxable"
+    home.owner = "owner_1"
+    config.investment_prefixes.append("Assets:Test:Home")
+    report, _ = build_portfolio(load_entries(), config)
     labels = sorted(a.label for a in report.accounts)
     assert "taxable (owner_1)" in labels
     assert "taxable (owner_1)-2" in labels
 
 
+def test_unclassified_ticker_warns():
+    config = load_config()
+    del config.asset_classes["DDD"]
+    report, warnings = build_portfolio(load_entries(), config)
+    assert any("DDD" in w and "asset_classes" in w for w in warnings)
+    roth = next(a for a in report.accounts if a.prefix == "Assets:Test:Retirement:RothIRA")
+    assert roth.positions[0].asset_class is None
+
+
 def test_render_markdown_deterministic_and_clean():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     first = render_markdown(report)
     second = render_markdown(report)
     assert first == second
@@ -149,7 +168,7 @@ def test_render_markdown_deterministic_and_clean():
 
 
 def test_render_markdown_asset_class_rollup():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     text = render_markdown(report)
     # us_stock_index: AAA 23.8% + CCC 31.8% = 55.6%; us_stock: BBB 4.0%; global 13.2%; cash 27.2%.
     assert "55.6%" in text
@@ -158,7 +177,7 @@ def test_render_markdown_asset_class_rollup():
 
 
 def test_render_markdown_single_positions_table():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     text = render_markdown(report)
     # One flat positions table with an account column, not one table per account.
     assert text.count("| ticker |") == 1
@@ -206,7 +225,7 @@ def test_assert_sanitized_allows_dedup_suffix():
 
 
 def test_assert_sanitized_passes_on_rendered_report():
-    report, _ = build_portfolio(load_entries(), load_map())
+    report, _ = build_portfolio(load_entries(), load_config())
     violations = assert_sanitized(render_markdown(report), _tokens(load_entries()))
     assert violations == []
 
@@ -221,8 +240,7 @@ def run_cli(home):
 
 def make_home(tmp_path):
     (tmp_path / "ledger.beancount").write_text(LEDGER.read_text())
-    (tmp_path / "portfolio_map.yaml").write_text(MAP.read_text())
-    (tmp_path / "accounts.yaml").write_text((FIXTURES / "accounts.yaml").read_text())
+    (tmp_path / "accounts.yaml").write_text(ACCOUNTS.read_text())
     return tmp_path
 
 
@@ -248,9 +266,10 @@ def test_cli_deterministic(tmp_path):
     assert first.stdout == second.stdout
 
 
-def test_cli_missing_map_fails_cleanly(tmp_path):
+def test_cli_missing_base_currency_fails_cleanly(tmp_path):
     (tmp_path / "ledger.beancount").write_text(LEDGER.read_text())
-    (tmp_path / "accounts.yaml").write_text((FIXTURES / "accounts.yaml").read_text())
+    config_text = ACCOUNTS.read_text().replace("base_currency: USD\n\n", "")
+    (tmp_path / "accounts.yaml").write_text(config_text)
     result = run_cli(tmp_path)
     assert result.exit_code != 0
-    assert "portfolio_map.yaml" in result.output
+    assert "base_currency" in result.output

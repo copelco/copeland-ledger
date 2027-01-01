@@ -15,7 +15,6 @@ from copeland_ledger.reports.common import load_ledger
 from copeland_ledger.reports.sanitized_portfolio import (
     assert_sanitized,
     build_portfolio,
-    load_portfolio_map,
     redaction_tokens,
     render_markdown,
 )
@@ -30,6 +29,7 @@ class IngestWrapper:
     hooks: list | None = None
     accounts: list[Account] | None = None
     raw_importers: list | None = None
+    config: Config | None = None
 
 
 @click.group()
@@ -61,6 +61,8 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
     accounts = ledger_config.accounts
     # Only the ingest subcommands need importers; report subcommands run without them
     # (their constructors log to stdout and would pollute the report output).
+    # Accounts without an acctid_suffix are portfolio-only and never get importers.
+    importable = [account for account in accounts if account.acctid_suffix is not None]
     if ctx.invoked_subcommand in ("identify", "extract", "archive", "import"):
         qfx_importers = [
             QfxImporter(
@@ -68,9 +70,9 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
                 org=account.org,
                 acctid_suffix=account.acctid_suffix,
             )
-            for account in accounts
+            for account in importable
         ]
-        pdf_archivers = [PdfArchiver(config=account) for account in accounts]
+        pdf_archivers = [PdfArchiver(config=account) for account in importable]
         raw_importers = qfx_importers + pdf_archivers
         importers = [_importer(i) for i in raw_importers]
     else:
@@ -81,6 +83,7 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
         hooks=[],
         accounts=accounts,
         raw_importers=qfx_importers,
+        config=ledger_config,
     )
 
     # Inject dynamic default arguments for the native beangulp subcommands
@@ -106,26 +109,26 @@ main.add_command(_archive, name="archive")
 def portfolio_command(ctx: click.Context):
     """Print a sanitized (percentage-only) investment portfolio summary.
 
-    Reads the ledger and portfolio_map.yaml under <ledger-home>. The rendered
-    report is redaction-checked before printing; on any violation nothing is
-    written to stdout and the command exits non-zero.
+    Reads the ledger and accounts.yaml under <ledger-home>; accounts with a
+    tax_type are investment accounts. The rendered report is redaction-checked
+    before printing; on any violation nothing is written to stdout and the
+    command exits non-zero.
     """
     ledger_home: Path = ctx.parent.params["ledger_home"]
-    map_path = ledger_home / "portfolio_map.yaml"
-    if not map_path.exists():
-        raise click.ClickException(f"portfolio_map.yaml not found in {ledger_home}")
+    config: Config = ctx.obj.config
+    if config.base_currency is None:
+        raise click.ClickException("base_currency is not set in accounts.yaml")
     entries, errors, _options = load_ledger(ledger_home / "ledger.beancount")
     if errors:
         click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
     try:
-        mapping = load_portfolio_map(map_path)
-        report, warnings = build_portfolio(entries, mapping)
+        report, warnings = build_portfolio(entries, config)
     except ValueError as e:
         raise click.ClickException(str(e)) from None
     for warning in warnings:
         click.echo(f"warning: {warning}", err=True)
     text = render_markdown(report)
-    violations = assert_sanitized(text, redaction_tokens(entries, mapping.base_currency))
+    violations = assert_sanitized(text, redaction_tokens(entries, config.base_currency))
     if violations:
         for violation in violations:
             click.echo(f"redaction violation: {violation}", err=True)
