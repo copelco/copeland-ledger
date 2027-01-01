@@ -44,13 +44,21 @@ def test_closed_accounts():
 
 
 def test_rollup_exact_match():
-    assert rollup_account("Assets:Bank:Checking", ["Assets:Bank:Checking"]) == "Assets:Bank:Checking"
+    assert (
+        rollup_account("Assets:Bank:Checking", ["Assets:Bank:Checking"]) == "Assets:Bank:Checking"
+    )
 
 
 def test_rollup_sub_account():
     statement_accounts = ["Assets:Retirement:Fund"]
-    assert rollup_account("Assets:Retirement:Fund:Cash", statement_accounts) == "Assets:Retirement:Fund"
-    assert rollup_account("Assets:Retirement:Fund:TICKERA", statement_accounts) == "Assets:Retirement:Fund"
+    assert (
+        rollup_account("Assets:Retirement:Fund:Cash", statement_accounts)
+        == "Assets:Retirement:Fund"
+    )
+    assert (
+        rollup_account("Assets:Retirement:Fund:TICKERA", statement_accounts)
+        == "Assets:Retirement:Fund"
+    )
 
 
 def test_rollup_longest_match_wins():

@@ -87,7 +87,9 @@ def staleness_report(
             }
             for statement in accounts_here:
                 if statement is not None:
-                    last_transaction[statement] = max(last_transaction.get(statement, entry.date), entry.date)
+                    last_transaction[statement] = max(
+                        last_transaction.get(statement, entry.date), entry.date
+                    )
         elif isinstance(entry, data.Balance):
             statement = rollup_account(entry.account, statement_names)
             if statement is not None:
@@ -97,7 +99,9 @@ def staleness_report(
     for account in accounts:
         if account.bean_account in closed:
             continue
-        activity = last_transaction.get(account.bean_account) or last_balance.get(account.bean_account)
+        activity = last_transaction.get(account.bean_account) or last_balance.get(
+            account.bean_account
+        )
         days_since = (as_of - activity).days if activity is not None else None
         threshold = threshold_days(account)
         reports.append(
@@ -113,7 +117,9 @@ def staleness_report(
             )
         )
 
-    reports.sort(key=lambda r: (not r.stale, r.days_since is not None, -(r.days_since or 0), r.account))
+    reports.sort(
+        key=lambda r: (not r.stale, r.days_since is not None, -(r.days_since or 0), r.account)
+    )
     return reports
 
 
@@ -143,7 +149,9 @@ def main():
                 f"warning: unknown cadence {account.cadence!r} for {account.bean_account}; using monthly",
                 err=True,
             )
-    report = staleness_report(entries, statement_accounts, dt.date.today(), documents=home / "documents")
+    report = staleness_report(
+        entries, statement_accounts, dt.date.today(), documents=home / "documents"
+    )
 
     width = max((len(r.account) for r in report), default=0)
     for r in report:
