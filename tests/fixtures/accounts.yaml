@@ -1,0 +1,11 @@
+accounts:
+  - bean_account: Assets:Bank:Checking
+    org: Bank
+    acctid_suffix: "1111"
+  - bean_account: Assets:Retirement:Fund
+    org: Fund
+    acctid_suffix: "2222"
+    cadence: quarterly
+  - bean_account: Assets:Old:Account
+    org: Old
+    acctid_suffix: "3333"
