@@ -149,6 +149,14 @@ def test_cli_prints_report(tmp_path):
     assert "STALE" in lines[1]
 
 
+def test_cli_output_has_no_debug_logging(tmp_path):
+    result = run_cli(make_home(tmp_path))
+    assert result.exit_code == 0
+    # Report output is the deliverable: no importer init log lines in stdout.
+    assert "Initialized" not in result.stdout
+    assert "[debug" not in result.stdout
+
+
 def test_cli_deterministic(tmp_path):
     home = make_home(tmp_path)
     first = report_lines(run_cli(home))

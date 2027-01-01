@@ -59,17 +59,23 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
 
     ledger_config = Config.model_validate(yaml.safe_load(config.read_text()))
     accounts = ledger_config.accounts
-    qfx_importers = [
-        QfxImporter(
-            bean_account=account.bean_account,
-            org=account.org,
-            acctid_suffix=account.acctid_suffix,
-        )
-        for account in accounts
-    ]
-    pdf_archivers = [PdfArchiver(config=account) for account in accounts]
-    raw_importers = qfx_importers + pdf_archivers
-    importers = [_importer(i) for i in raw_importers]
+    # Only the ingest subcommands need importers; report subcommands run without them
+    # (their constructors log to stdout and would pollute the report output).
+    if ctx.invoked_subcommand in ("identify", "extract", "archive", "import"):
+        qfx_importers = [
+            QfxImporter(
+                bean_account=account.bean_account,
+                org=account.org,
+                acctid_suffix=account.acctid_suffix,
+            )
+            for account in accounts
+        ]
+        pdf_archivers = [PdfArchiver(config=account) for account in accounts]
+        raw_importers = qfx_importers + pdf_archivers
+        importers = [_importer(i) for i in raw_importers]
+    else:
+        qfx_importers = []
+        importers = []
     ctx.obj = IngestWrapper(
         importers=importers,
         hooks=[],
