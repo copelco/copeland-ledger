@@ -1,25 +1,14 @@
 import datetime as dt
-import os
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
-import click
 from beancount.core import data
 
 from copeland_ledger.config import Account
-from copeland_ledger.reports.common import (
-    closed_accounts,
-    load_ledger,
-    load_statement_accounts,
-    rollup_account,
-)
+from copeland_ledger.reports.common import closed_accounts, rollup_account
 
 MONTHLY_DAYS = 35
 QUARTERLY_DAYS = 100
-
-DOC_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 
 
 @dataclass(frozen=True)
@@ -33,7 +22,6 @@ class StaleReport:
     last_assertion: dt.date | None
     days_since: int | None
     stale: bool
-    latest_document: dt.date | None
 
 
 def threshold_days(account: Account) -> int:
@@ -43,30 +31,10 @@ def threshold_days(account: Account) -> int:
     return MONTHLY_DAYS
 
 
-def latest_document_date(documents: Path | None, account: str) -> dt.date | None:
-    """Newest YYYY-MM-DD-prefixed filename under documents/<account-path>/, if any."""
-    if documents is None:
-        return None
-    account_dir = documents.joinpath(*account.split(":"))
-    if not account_dir.is_dir():
-        return None
-    dates = []
-    for path in account_dir.iterdir():
-        match = DOC_DATE.match(path.name)
-        if match:
-            try:
-                dates.append(dt.date(int(match[1]), int(match[2]), int(match[3])))
-            except ValueError:
-                # A date-looking prefix that is not a real date (e.g. 2023-02-30).
-                continue
-    return max(dates) if dates else None
-
-
 def staleness_report(
     entries: Sequence[data.Directive],
     accounts: Sequence[Account],
     as_of: dt.date,
-    documents: Path | None = None,
 ) -> list[StaleReport]:
     """Build a staleness report for every active statement account.
 
@@ -113,7 +81,6 @@ def staleness_report(
                 last_assertion=last_balance.get(account.bean_account),
                 days_since=days_since,
                 stale=days_since is None or days_since > threshold,
-                latest_document=latest_document_date(documents, account.bean_account),
             )
         )
 
@@ -123,42 +90,15 @@ def staleness_report(
     return reports
 
 
-def _fmt(value: dt.date | None) -> str:
-    return value.isoformat() if value is not None else "-"
-
-
-@click.command()
-def main():
-    """Report how stale each statement account is, most stale first.
-
-    Reads $LEDGER_HOME/ledger.beancount, $LEDGER_HOME/accounts.yaml, and
-    archived statements under $LEDGER_HOME/documents.
-    """
-    home = os.environ.get("LEDGER_HOME")
-    if home is None:
-        raise click.UsageError("Set LEDGER_HOME to the directory containing ledger.beancount.")
-    home = Path(home)
-
-    entries, errors, _options = load_ledger(home / "ledger.beancount")
-    if errors:
-        click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
-    statement_accounts = load_statement_accounts(home / "accounts.yaml")
-    for account in statement_accounts:
-        if account.cadence is not None and account.cadence.lower() not in ("monthly", "quarterly"):
-            click.echo(
-                f"warning: unknown cadence {account.cadence!r} for {account.bean_account}; using monthly",
-                err=True,
-            )
-    report = staleness_report(
-        entries, statement_accounts, dt.date.today(), documents=home / "documents"
-    )
-
+def format_report(report: list[StaleReport]) -> str:
+    """Render the report: one aligned line per account, stale first."""
     width = max((len(r.account) for r in report), default=0)
+    lines = []
     for r in report:
         days = f"{r.days_since}d" if r.days_since is not None else "-"
-        line = (
-            f"[{'STALE' if r.stale else 'OK'}] {r.account:<{width}} "
-            f"last={_fmt(r.last_activity)} bal={_fmt(r.last_assertion)} {days:>5} "
-            f"doc={_fmt(r.latest_document)}"
+        last = r.last_activity.isoformat() if r.last_activity is not None else "-"
+        bal = r.last_assertion.isoformat() if r.last_assertion is not None else "-"
+        lines.append(
+            f"[{'STALE' if r.stale else 'OK'}] {r.account:<{width}} last={last} bal={bal} {days:>5}"
         )
-        click.echo(line)
+    return "\n".join(lines)

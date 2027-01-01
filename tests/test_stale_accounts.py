@@ -11,10 +11,10 @@ ACCOUNTS = FIXTURES / "accounts.yaml"
 AS_OF = dt.date(2023, 7, 15)
 
 
-def report_by_account(documents=None, **kwargs):
+def report_by_account(**kwargs):
     entries, _, _ = load_ledger(LEDGER)
     accounts = load_statement_accounts(ACCOUNTS)
-    report = staleness_report(entries, accounts, AS_OF, documents=documents, **kwargs)
+    report = staleness_report(entries, accounts, AS_OF, **kwargs)
     return {r.account: r for r in report}
 
 
@@ -57,21 +57,6 @@ def test_fresh_monthly_account_is_not_stale():
     assert not by_account["Assets:Bank:Checking"].stale
 
 
-def test_latest_document(tmp_path):
-    acct_dir = tmp_path / "Assets" / "Retirement" / "Fund"
-    acct_dir.mkdir(parents=True)
-    (acct_dir / "2023-05-31.fund.pdf").write_text("")
-    (acct_dir / "2023-06-30.fund.pdf").write_text("")
-    (acct_dir / "notes.txt").write_text("")
-    by_account = report_by_account(documents=tmp_path)
-    assert by_account["Assets:Retirement:Fund"].latest_document == dt.date(2023, 6, 30)
-
-
-def test_latest_document_missing_directory(tmp_path):
-    by_account = report_by_account(documents=tmp_path)
-    assert by_account["Assets:Retirement:Fund"].latest_document is None
-
-
 def test_sort_stale_first_then_oldest_then_name():
     entries, _, _ = load_ledger(LEDGER)
     accounts = load_statement_accounts(ACCOUNTS)
@@ -83,7 +68,7 @@ def test_sort_stale_first_then_oldest_then_name():
     ]
 
 
-def test_sort_tie_broken_by_name(tmp_path):
+def test_sort_tie_broken_by_name():
     entries, _, _ = load_ledger(LEDGER)
     a1 = Account(bean_account="Assets:Zed:One", org="Z", acctid_suffix="1")
     a2 = Account(bean_account="Assets:Alpha:Two", org="Z", acctid_suffix="2")
@@ -101,21 +86,30 @@ def make_home(tmp_path):
 def run_cli(home):
     from click.testing import CliRunner
 
-    from copeland_ledger.reports.stale_accounts import main
+    from copeland_ledger.scripts.beangulp_importer import main
 
-    return CliRunner().invoke(main, env={"LEDGER_HOME": str(home)})
+    return CliRunner().invoke(main, ["stale"], env={"LEDGER_HOME": str(home)})
+
+
+def report_lines(result):
+    # The group callback logs importer setup at debug level; the report is the bracketed lines.
+    return [
+        line
+        for line in result.stdout.splitlines()
+        if line.startswith("[STALE]") or line.startswith("[OK]")
+    ]
 
 
 def test_cli_has_no_options():
-    from copeland_ledger.reports.stale_accounts import main
+    from copeland_ledger.scripts.beangulp_importer import main
 
-    assert main.params == []
+    assert main.commands["stale"].params == []
 
 
 def test_cli_prints_report(tmp_path):
     result = run_cli(make_home(tmp_path))
     assert result.exit_code == 0
-    lines = result.stdout.strip().splitlines()
+    lines = report_lines(result)
     assert len(lines) == 2
     # The fixture's last activity is in 2023, so both accounts are stale at the report date.
     assert lines[0].startswith("[STALE]")
@@ -126,34 +120,14 @@ def test_cli_prints_report(tmp_path):
 
 def test_cli_deterministic(tmp_path):
     home = make_home(tmp_path)
-    first = run_cli(home)
-    second = run_cli(home)
-    assert first.stdout == second.stdout
-    assert first.stderr == second.stderr
+    first = report_lines(run_cli(home))
+    second = report_lines(run_cli(home))
+    assert first == second
 
 
 def test_cli_reports_validation_errors_to_stderr(tmp_path):
     result = run_cli(make_home(tmp_path))
     assert "1 ledger validation error" in result.stderr
-
-
-def test_cli_document_column(tmp_path):
-    home = make_home(tmp_path)
-    acct_dir = home / "documents" / "Assets" / "Retirement" / "Fund"
-    acct_dir.mkdir(parents=True)
-    (acct_dir / "2023-06-30.fund.pdf").write_text("")
-    result = run_cli(home)
-    fund_line = [line for line in result.stdout.splitlines() if "Assets:Retirement:Fund" in line][0]
-    assert "doc=2023-06-30" in fund_line
-
-
-def test_latest_document_ignores_invalid_dates(tmp_path):
-    acct_dir = tmp_path / "Assets" / "Retirement" / "Fund"
-    acct_dir.mkdir(parents=True)
-    (acct_dir / "2023-02-30.invalid.pdf").write_text("")
-    (acct_dir / "2023-06-30.fund.pdf").write_text("")
-    by_account = report_by_account(documents=tmp_path)
-    assert by_account["Assets:Retirement:Fund"].latest_document == dt.date(2023, 6, 30)
 
 
 def test_cli_warns_on_unknown_cadence(tmp_path):

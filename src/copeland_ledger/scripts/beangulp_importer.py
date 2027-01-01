@@ -1,3 +1,4 @@
+import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,8 @@ from copeland_ledger.config import Account, Config
 from copeland_ledger.importers.pdf_archive import PdfArchiver
 from copeland_ledger.importers.qfx import QfxImporter
 from copeland_ledger.ledger_import import Ledger, LedgerError, Statement, read_statements
+from copeland_ledger.reports.common import load_ledger
+from copeland_ledger.reports.stale_accounts import format_report, staleness_report
 
 logger = structlog.get_logger(__file__)
 
@@ -83,6 +86,29 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
 main.add_command(_identify, name="identify")
 main.add_command(_extract, name="extract")
 main.add_command(_archive, name="archive")
+
+
+@main.command("stale")
+@click.pass_context
+def stale_command(ctx: click.Context):
+    """Report how stale each statement account is, most stale first.
+
+    Reads the ledger under <ledger-home> and the statement accounts from the
+    config. Ledger validation errors are tolerated and counted to stderr.
+    """
+    ledger_home: Path = ctx.parent.params["ledger_home"]
+    accounts: list[Account] = ctx.obj.accounts
+    for account in accounts:
+        if account.cadence is not None and account.cadence.lower() not in ("monthly", "quarterly"):
+            click.echo(
+                f"warning: unknown cadence {account.cadence!r} for {account.bean_account}; using monthly",
+                err=True,
+            )
+    entries, errors, _options = load_ledger(ledger_home / "ledger.beancount")
+    if errors:
+        click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
+    report = staleness_report(entries, accounts, dt.date.today())
+    click.echo(format_report(report))
 
 
 @main.command("import")

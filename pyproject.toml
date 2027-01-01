@@ -27,7 +27,6 @@ dev = ["jupyterlab", "pre-commit", "pytest", "pytest-cov", "ruff"]
 [project.scripts]
 beangulp-import = "copeland_ledger.scripts.beangulp_importer:main"
 bean-pod = "copeland_ledger.scripts.beanpod:cli"
-bean-stale = "copeland_ledger.reports.stale_accounts:main"
 
 [build-system]
 requires = ["hatchling"]
