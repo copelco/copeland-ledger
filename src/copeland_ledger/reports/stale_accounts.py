@@ -2,6 +2,7 @@ import datetime as dt
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import pandas as pd
 from beancount.core import data
 
 from copeland_ledger.config import Account
@@ -90,15 +91,23 @@ def staleness_report(
     return reports
 
 
-def format_report(report: list[StaleReport]) -> str:
-    """Render the report: one aligned line per account, stale first."""
-    width = max((len(r.account) for r in report), default=0)
-    lines = []
-    for r in report:
-        days = f"{r.days_since}d" if r.days_since is not None else "-"
-        last = r.last_activity.isoformat() if r.last_activity is not None else "-"
-        bal = r.last_assertion.isoformat() if r.last_assertion is not None else "-"
-        lines.append(
-            f"[{'STALE' if r.stale else 'OK'}] {r.account:<{width}} last={last} bal={bal} {days:>5}"
-        )
-    return "\n".join(lines)
+def to_dataframe(report: list[StaleReport]) -> pd.DataFrame:
+    """Render the report as a DataFrame: one row per account, stale first."""
+    return pd.DataFrame(
+        [
+            {
+                "account": r.account,
+                "cadence": r.cadence,
+                "last_activity": r.last_activity.isoformat()
+                if r.last_activity is not None
+                else "-",
+                "last_assertion": r.last_assertion.isoformat()
+                if r.last_assertion is not None
+                else "-",
+                "days_since": r.days_since if r.days_since is not None else "-",
+                "stale": "STALE" if r.stale else "ok",
+            }
+            for r in report
+        ],
+        columns=["account", "cadence", "last_activity", "last_assertion", "days_since", "stale"],
+    )

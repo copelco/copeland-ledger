@@ -3,7 +3,7 @@ from pathlib import Path
 
 from copeland_ledger.config import Account
 from copeland_ledger.reports.common import load_ledger, load_statement_accounts
-from copeland_ledger.reports.stale_accounts import staleness_report
+from copeland_ledger.reports.stale_accounts import staleness_report, to_dataframe
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LEDGER = FIXTURES / "synthetic_stale.beancount"
@@ -77,6 +77,40 @@ def test_sort_tie_broken_by_name():
     assert [r.account for r in report] == ["Assets:Alpha:Two", "Assets:Zed:One"]
 
 
+def test_to_dataframe():
+    entries, _, _ = load_ledger(LEDGER)
+    accounts = load_statement_accounts(ACCOUNTS)
+    df = to_dataframe(staleness_report(entries, accounts, AS_OF))
+    assert list(df.columns) == [
+        "account",
+        "cadence",
+        "last_activity",
+        "last_assertion",
+        "days_since",
+        "stale",
+    ]
+    assert len(df) == 2
+    checking = df[df["account"] == "Assets:Bank:Checking"].iloc[0]
+    assert checking["last_activity"] == "2023-03-15"
+    assert checking["last_assertion"] == "2023-02-28"
+    assert checking["days_since"] == 122
+    assert checking["stale"] == "STALE"
+    fund = df[df["account"] == "Assets:Retirement:Fund"].iloc[0]
+    assert fund["cadence"] == "quarterly"
+    assert fund["stale"] == "ok"
+
+
+def test_to_dataframe_missing_values():
+    entries, _, _ = load_ledger(LEDGER)
+    account = Account(bean_account="Assets:Zed:One", org="Z", acctid_suffix="1")
+    df = to_dataframe(staleness_report(entries, [account], AS_OF))
+    row = df.iloc[0]
+    assert row["last_activity"] == "-"
+    assert row["last_assertion"] == "-"
+    assert row["days_since"] == "-"
+    assert row["stale"] == "STALE"
+
+
 def make_home(tmp_path):
     (tmp_path / "ledger.beancount").write_text(LEDGER.read_text())
     (tmp_path / "accounts.yaml").write_text(ACCOUNTS.read_text())
@@ -92,12 +126,8 @@ def run_cli(home):
 
 
 def report_lines(result):
-    # The group callback logs importer setup at debug level; the report is the bracketed lines.
-    return [
-        line
-        for line in result.stdout.splitlines()
-        if line.startswith("[STALE]") or line.startswith("[OK]")
-    ]
+    # The group callback logs importer setup at debug level; report rows start with the account name.
+    return [line for line in result.stdout.splitlines() if line.lstrip().startswith("Assets:")]
 
 
 def test_cli_has_no_options():
@@ -109,13 +139,14 @@ def test_cli_has_no_options():
 def test_cli_prints_report(tmp_path):
     result = run_cli(make_home(tmp_path))
     assert result.exit_code == 0
+    assert "last_activity" in result.stdout
     lines = report_lines(result)
     assert len(lines) == 2
     # The fixture's last activity is in 2023, so both accounts are stale at the report date.
-    assert lines[0].startswith("[STALE]")
-    assert lines[1].startswith("[STALE]")
     assert "Assets:Bank:Checking" in lines[0]
+    assert "STALE" in lines[0]
     assert "Assets:Retirement:Fund" in lines[1]
+    assert "STALE" in lines[1]
 
 
 def test_cli_deterministic(tmp_path):

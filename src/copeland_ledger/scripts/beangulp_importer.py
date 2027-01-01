@@ -12,7 +12,7 @@ from copeland_ledger.importers.pdf_archive import PdfArchiver
 from copeland_ledger.importers.qfx import QfxImporter
 from copeland_ledger.ledger_import import Ledger, LedgerError, Statement, read_statements
 from copeland_ledger.reports.common import load_ledger
-from copeland_ledger.reports.stale_accounts import format_report, staleness_report
+from copeland_ledger.reports.stale_accounts import staleness_report, to_dataframe
 
 logger = structlog.get_logger(__file__)
 
@@ -108,7 +108,7 @@ def stale_command(ctx: click.Context):
     if errors:
         click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
     report = staleness_report(entries, accounts, dt.date.today())
-    click.echo(format_report(report))
+    click.echo(to_dataframe(report).to_string(index=False))
 
 
 @main.command("import")
