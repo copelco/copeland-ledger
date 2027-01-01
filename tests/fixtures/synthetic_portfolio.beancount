@@ -1,0 +1,49 @@
+2020-01-01 open Assets:Test:Brokerage
+2020-01-01 open Assets:Test:Brokerage:Cash
+2020-01-01 open Assets:Test:Brokerage:AAA
+2020-01-01 open Assets:Test:Brokerage:BBB
+2020-01-01 open Assets:Test:Brokerage:SHORT
+2020-01-01 open Assets:Test:Retirement:Pretax401k
+2020-01-01 open Assets:Test:Retirement:Pretax401k:CCC
+2020-01-01 open Assets:Test:Retirement:RothIRA
+2020-01-01 open Assets:Test:Retirement:RothIRA:DDD
+2020-01-01 open Assets:Test:Home
+2020-01-01 open Equity:Opening-Balances
+
+2020-01-01 * "" "Open brokerage"
+    Assets:Test:Brokerage:Cash  20000 USD
+    Equity:Opening-Balances
+
+2020-01-01 * "" "Buy AAA"
+    Assets:Test:Brokerage:AAA  100 AAA {50.00 USD, 2020-01-01}
+    Assets:Test:Brokerage:Cash
+
+2020-06-01 * "" "Buy AAA second lot"
+    Assets:Test:Brokerage:AAA  50 AAA {75.00 USD, 2020-06-01}
+    Assets:Test:Brokerage:Cash
+
+2021-01-01 * "" "Buy BBB"
+    Assets:Test:Brokerage:BBB  10 BBB {200.00 USD, 2021-01-01}
+    Assets:Test:Brokerage:Cash
+
+2020-01-01 * "" "Open 401k"
+    Assets:Test:Retirement:Pretax401k:CCC  1000 CCC {10.00 USD, 2020-01-01}
+    Equity:Opening-Balances
+
+2020-01-01 * "" "Open Roth IRA"
+    Assets:Test:Retirement:RothIRA:DDD  100 DDD {50.00 USD, 2020-01-01}
+    Equity:Opening-Balances
+
+2020-01-01 * "" "Buy home"
+    Assets:Test:Home  100000 USD
+    Equity:Opening-Balances
+
+2026-07-01 * "" "Short EEE"
+    Assets:Test:Brokerage:SHORT  -10 EEE {100.00 USD, 2026-07-01}
+    Assets:Test:Brokerage:Cash  1000 USD
+
+2026-12-31 price AAA 60.00 USD
+2026-12-31 price BBB 150.00 USD
+2026-12-31 price CCC 12.00 USD
+2026-12-31 price DDD 50.00 USD
+2026-12-31 price EEE 110.00 USD

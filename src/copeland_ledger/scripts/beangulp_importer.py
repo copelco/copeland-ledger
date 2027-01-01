@@ -12,6 +12,13 @@ from copeland_ledger.importers.pdf_archive import PdfArchiver
 from copeland_ledger.importers.qfx import QfxImporter
 from copeland_ledger.ledger_import import Ledger, LedgerError, Statement, read_statements
 from copeland_ledger.reports.common import load_ledger
+from copeland_ledger.reports.sanitized_portfolio import (
+    assert_sanitized,
+    build_portfolio,
+    load_portfolio_map,
+    redaction_tokens,
+    render_markdown,
+)
 from copeland_ledger.reports.stale_accounts import staleness_report, to_dataframe
 
 logger = structlog.get_logger(__file__)
@@ -86,6 +93,38 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
 main.add_command(_identify, name="identify")
 main.add_command(_extract, name="extract")
 main.add_command(_archive, name="archive")
+
+
+@main.command("portfolio")
+@click.pass_context
+def portfolio_command(ctx: click.Context):
+    """Print a sanitized (percentage-only) investment portfolio summary.
+
+    Reads the ledger and portfolio_map.yaml under <ledger-home>. The rendered
+    report is redaction-checked before printing; on any violation nothing is
+    written to stdout and the command exits non-zero.
+    """
+    ledger_home: Path = ctx.parent.params["ledger_home"]
+    map_path = ledger_home / "portfolio_map.yaml"
+    if not map_path.exists():
+        raise click.ClickException(f"portfolio_map.yaml not found in {ledger_home}")
+    entries, errors, _options = load_ledger(ledger_home / "ledger.beancount")
+    if errors:
+        click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
+    try:
+        mapping = load_portfolio_map(map_path)
+        report, warnings = build_portfolio(entries, mapping)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    for warning in warnings:
+        click.echo(f"warning: {warning}", err=True)
+    text = render_markdown(report)
+    violations = assert_sanitized(text, redaction_tokens(entries, mapping.base_currency))
+    if violations:
+        for violation in violations:
+            click.echo(f"redaction violation: {violation}", err=True)
+        raise click.ClickException("refusing to print unsanitized report")
+    click.echo(text)
 
 
 @main.command("stale")

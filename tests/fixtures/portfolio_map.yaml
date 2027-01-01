@@ -1,0 +1,24 @@
+base_currency: USD
+
+investment_prefixes:
+  - Assets:Test:Brokerage
+  - Assets:Test:Retirement
+
+accounts:
+  - prefix: Assets:Test:Brokerage
+    tax_type: taxable
+    taxable: true
+    owner: owner_1
+    positions:
+      AAA: us_stock_index
+      BBB: us_stock
+  - prefix: Assets:Test:Retirement:Pretax401k
+    tax_type: pretax_401k
+    owner: owner_1
+    positions:
+      CCC: us_stock_index
+  - prefix: Assets:Test:Retirement:RothIRA
+    tax_type: roth_ira
+    owner: owner_2
+    positions:
+      DDD: global_stock_index
