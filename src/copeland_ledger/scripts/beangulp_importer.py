@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import click
+import polars as pl
 import structlog
 import yaml
 from beangulp import _archive, _extract, _identify, _importer
@@ -18,7 +19,7 @@ from copeland_ledger.reports.sanitized_portfolio import (
     redaction_tokens,
     render_markdown,
 )
-from copeland_ledger.reports.stale_accounts import staleness_report, to_dataframe
+from copeland_ledger.reports.stale_accounts import staleness_report, to_frame
 
 logger = structlog.get_logger(__file__)
 
@@ -161,7 +162,14 @@ def stale_command(ctx: click.Context):
     if errors:
         click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
     report = staleness_report(entries, accounts, dt.date.today())
-    click.echo(to_dataframe(report).to_string(index=False))
+    frame = to_frame(report)
+    with pl.Config(
+        tbl_formatting="ASCII_NO_BORDERS",
+        tbl_hide_dataframe_shape=True,
+        tbl_width_chars=10_000,
+        tbl_rows=10_000,
+    ):
+        click.echo(str(frame))
 
 
 @main.command("import")
