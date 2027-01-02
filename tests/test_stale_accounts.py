@@ -129,7 +129,11 @@ def run_cli(home):
 
 def report_lines(result):
     # The group callback logs importer setup at debug level; report rows start with the account name.
-    return [line for line in result.stdout.splitlines() if line.lstrip().startswith("Assets:")]
+    return [
+        line
+        for line in result.stdout.splitlines()
+        if line.lstrip("│").lstrip().startswith("Assets:")
+    ]
 
 
 def test_cli_has_no_options():

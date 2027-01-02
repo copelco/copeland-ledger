@@ -11,7 +11,12 @@ from beangulp import _archive, _extract, _identify, _importer
 from copeland_ledger.config import Account, Config
 from copeland_ledger.importers.pdf_archive import PdfArchiver
 from copeland_ledger.importers.qfx import QfxImporter
-from copeland_ledger.ledger_import import Ledger, LedgerError, Statement, read_statements
+from copeland_ledger.ledger_import import (
+    Ledger,
+    LedgerError,
+    Statement,
+    read_statements,
+)
 from copeland_ledger.reports.common import load_ledger
 from copeland_ledger.reports.sanitized_portfolio import (
     assert_sanitized,
@@ -125,7 +130,10 @@ def portfolio_command(ctx: click.Context, orgs: bool):
         raise click.ClickException("base_currency is not set in accounts.yaml")
     entries, errors, _options = load_ledger(ledger_home / "ledger.beancount")
     if errors:
-        click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
+        click.echo(
+            f"{len(errors)} ledger validation error(s) ignored; see bean-check",
+            err=True,
+        )
     try:
         report, warnings = build_portfolio(entries, config)
     except ValueError as e:
@@ -153,17 +161,23 @@ def stale_command(ctx: click.Context):
     ledger_home: Path = ctx.parent.params["ledger_home"]
     accounts: list[Account] = ctx.obj.accounts
     for account in accounts:
-        if account.cadence is not None and account.cadence.lower() not in ("monthly", "quarterly"):
+        if account.cadence is not None and account.cadence.lower() not in (
+            "monthly",
+            "quarterly",
+        ):
             click.echo(
                 f"warning: unknown cadence {account.cadence!r} for {account.bean_account}; using monthly",
                 err=True,
             )
     entries, errors, _options = load_ledger(ledger_home / "ledger.beancount")
     if errors:
-        click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
+        click.echo(
+            f"{len(errors)} ledger validation error(s) ignored; see bean-check",
+            err=True,
+        )
     report = staleness_report(entries, accounts, dt.date.today())
     with pl.Config(
-        tbl_formatting="ASCII_NO_BORDERS",
+        tbl_formatting="UTF8_FULL_CONDENSED",
         tbl_hide_dataframe_shape=True,
         tbl_hide_column_data_types=True,
         tbl_hide_dtype_separator=True,
@@ -199,7 +213,10 @@ def _add_statement(ledger: Ledger, statement: Statement) -> None:
     skipped = len(statement.entries) - len(fresh)
     if skipped:
         logger.info(
-            "Skipped entries already covered", file=name, skipped=skipped, cutoff=str(cutoff)
+            "Skipped entries already covered",
+            file=name,
+            skipped=skipped,
+            cutoff=str(cutoff),
         )
     if not fresh:
         return
