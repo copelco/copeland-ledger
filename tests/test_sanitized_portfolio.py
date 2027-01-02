@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -153,11 +154,16 @@ def test_merge_accounts_sharing_tax_type_and_owner():
     assert aaa.org == "Test"
 
 
+def _flat(text: str) -> str:
+    """Collapse cell padding so structural checks ignore column width."""
+    return re.sub(r" +\|", " |", text)
+
+
 def test_org_column_optional():
     report, _ = build_portfolio(load_entries(), load_config())
     plain = render_markdown(report)
     assert "| org |" not in plain
-    with_orgs = render_markdown(report, include_orgs=True)
+    with_orgs = _flat(render_markdown(report, include_orgs=True))
     assert "| org |" in with_orgs
     assert "| Test |" in with_orgs
 
@@ -198,7 +204,7 @@ def test_render_markdown_asset_class_rollup():
 
 def test_render_markdown_single_positions_table():
     report, _ = build_portfolio(load_entries(), load_config())
-    text = render_markdown(report)
+    text = _flat(render_markdown(report))
     # One flat positions table with an account column, not one table per account.
     assert text.count("| ticker |") == 1
     assert text.count("### ") == 0
@@ -291,8 +297,9 @@ def test_cli_deterministic(tmp_path):
 def test_cli_orgs_flag(tmp_path):
     result = run_cli(make_home(tmp_path), "--orgs")
     assert result.exit_code == 0, result.output
-    assert "| org |" in result.stdout
-    assert "| Test |" in result.stdout
+    stdout = _flat(result.stdout)
+    assert "| org |" in stdout
+    assert "| Test |" in stdout
 
 
 def test_cli_missing_base_currency_fails_cleanly(tmp_path):

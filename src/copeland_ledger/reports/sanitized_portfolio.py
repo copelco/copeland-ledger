@@ -202,26 +202,15 @@ def redaction_tokens(entries: Sequence[data.Directive], base_currency: str) -> s
 _PERCENT_NUMBER = re.compile(r"(?<![\w.\-])\d+(?:\.\d+)?")
 
 
-def _render_markdown_table(df: pl.DataFrame) -> list[str]:
-    """Render a frame as GitHub markdown lines with single-space cells.
-
-    Polars pads cells to the column width; normalizing each line keeps the
-    layout deterministic.
-    """
+def _md(df: pl.DataFrame) -> list[str]:
+    """Render a frame as GitHub markdown lines using polars' default layout."""
     with pl.Config(
         tbl_formatting="MARKDOWN",
         tbl_hide_dataframe_shape=True,
         tbl_hide_dtype_separator=True,
         tbl_hide_column_data_types=True,
     ):
-        lines = str(df).splitlines()
-    rendered = []
-    for line in lines:
-        cells = [
-            re.sub(r"-{3,}", "---", cell.strip()) for cell in line.strip().strip("|").split("|")
-        ]
-        rendered.append("| " + " | ".join(cells) + " |")
-    return rendered
+        return str(df).splitlines()
 
 
 def assert_sanitized(text: str, forbidden_tokens: set[str]) -> list[str]:
@@ -250,7 +239,7 @@ def render_markdown(report: PortfolioReport, include_orgs: bool = False) -> str:
     """
     accounts = sorted(report.accounts, key=lambda a: (-a.weight_pct, a.label))
     lines = ["# Sanitized investment portfolio", "", "## Account allocation", ""]
-    lines += _render_markdown_table(
+    lines += _md(
         pl.DataFrame(
             {
                 "account": [account.label for account in accounts],
@@ -264,15 +253,14 @@ def render_markdown(report: PortfolioReport, include_orgs: bool = False) -> str:
         for position in account.positions:
             name = position.asset_class or "unclassified"
             rollup[name] = rollup.get(name, 0.0) + position.weight_pct_of_total
+    # Sort asset classes by their displayed weight, ties broken by name.
+    by_class = sorted(rollup.items(), key=lambda item: (-round(item[1], 1), item[0]))
     lines += ["", "## Asset classes", ""]
-    lines += _render_markdown_table(
+    lines += _md(
         pl.DataFrame(
             {
-                "asset_class": sorted(rollup, key=lambda n: (-round(rollup[n], 1), n)),
-                "weight": [
-                    f"{round(rollup[name], 1):.1f}%"
-                    for name in sorted(rollup, key=lambda n: (-round(rollup[n], 1), n))
-                ],
+                "asset_class": [name for name, _ in by_class],
+                "weight": [f"{round(total, 1):.1f}%" for _, total in by_class],
             }
         )
     )
@@ -282,23 +270,23 @@ def render_markdown(report: PortfolioReport, include_orgs: bool = False) -> str:
         "## Positions",
         "",
     ]
-    position_rows: list[dict[str, str]] = []
+    position_rows = []
     for account in accounts:
         for position in account.positions:
-            gain = (
-                f"{position.unrealized_gain_pct:+.1f}%"
-                if position.unrealized_gain_pct is not None
-                else "-"
-            )
-            asset_class = position.asset_class or "-"
-            ticker = "cash" if position.ticker == report.base_currency else position.ticker
-            row: dict[str, str] = {"account": account.label, "ticker": ticker}
+            row = {
+                "account": account.label,
+                "ticker": "cash" if position.ticker == report.base_currency else position.ticker,
+                "asset_class": position.asset_class or "-",
+                "pct_of_total": f"{position.weight_pct_of_total:.1f}%",
+                "pct_of_account": f"{position.weight_pct_of_account:.1f}%",
+                "unrealized_gain_pct": (
+                    f"{position.unrealized_gain_pct:+.1f}%"
+                    if position.unrealized_gain_pct is not None
+                    else "-"
+                ),
+            }
             if include_orgs:
                 row["org"] = position.org or "-"
-            row["asset_class"] = asset_class
-            row["pct_of_total"] = f"{position.weight_pct_of_total:.1f}%"
-            row["pct_of_account"] = f"{position.weight_pct_of_account:.1f}%"
-            row["unrealized_gain_pct"] = gain
             position_rows.append(row)
-    lines += _render_markdown_table(pl.DataFrame(position_rows))
+    lines += _md(pl.DataFrame(position_rows))
     return "\n".join(lines) + "\n"
