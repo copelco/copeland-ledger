@@ -2,7 +2,6 @@ import datetime as dt
 from pathlib import Path
 
 import click
-import pandas as pd
 import polars as pl
 
 from copeland_ledger.amortization import (
@@ -70,7 +69,11 @@ def amortization(config_path: Path, loan_name: str, show_table: bool, latest_pay
         table_df = table_df.filter(pl.col("date") > start).head(10)
     if show_table:
         display = table_df.with_columns(
-            [pl.format("{:.2f}", pl.col(c)) for c in table_df.columns if c not in ("date", "currency")]
+            [
+                pl.format("{:.2f}", pl.col(c))
+                for c in table_df.columns
+                if c not in ("date", "currency")
+            ]
         )
         with pl.Config(
             tbl_formatting="ASCII_NO_BORDERS",

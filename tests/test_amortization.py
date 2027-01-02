@@ -46,7 +46,6 @@ def _loan_b() -> LoanDetail:
     )
 
 
-
 def test_loan_detail_from_config_file(tmp_path):
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
@@ -109,7 +108,10 @@ def test_amortization_table_dates_roll_over_years():
 
 
 def test_beancount_export_matches_golden():
-    for loan, name in ((_loan_a(), "amortization_export.txt"), (_loan_b(), "amortization_export_addl.txt")):
+    for loan, name in (
+        (_loan_a(), "amortization_export.txt"),
+        (_loan_b(), "amortization_export_addl.txt"),
+    ):
         buf = io.StringIO()
         with redirect_stdout(buf):
             output_beancount_amortization_table(amortization_table(loan), loan)

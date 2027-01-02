@@ -2,15 +2,15 @@
 id: CO-006
 github_issue: 6
 github_url: https://github.com/copelco/copeland-ledger/issues/6
-last_synced: '2027-01-02T18:06:17.321780+00:00'
+last_synced: "2027-01-02T18:12:07.489732+00:00"
 synced_hash: 9c0f4870a4c2ccdbe47ec7a9f9bfa4b6da4482e4c4c9c72c92b9d4f6cf3157ce
 title: Migrate report rendering from pandas to polars
-assignee: '@me'
+assignee: "@me"
 labels:
-- phase/draft
+  - phase/in-progress
 context:
   relates_to:
-  - CO-002
+    - CO-002
 ---
 
 As a copeland-ledger maintainer, I want the report and table rendering to use polars instead of pandas, so that tables render with polars' native formatting (including `pl.Config(tbl_formatting="MARKDOWN")` for the portfolio report) and copeland-ledger drops its pandas dependency.
@@ -18,23 +18,26 @@ As a copeland-ledger maintainer, I want the report and table rendering to use po
 The `beangulp-import stale` and `beangulp-import portfolio` commands and `bean-pod amortization` build pandas DataFrames for display, and `amortization.py` carries the only real pandas logic (the 180-line schedule math). A throwaway spike confirmed polars' native console formatting emits clean GitHub-compatible markdown with shape and dtype rows hidden, and that `tabulate` is not needed. The Ledger repo keeps pandas transitively via yfinance regardless, so this is scoped to copeland-ledger's own dependency set.
 
 ### To Do
+
 - Port the amortization schedule math to polars and verify against the existing tests (the golden export test pins values and structure)
 - Rework the portfolio and stale renderers onto polars DataFrames with `tbl_formatting="MARKDOWN"` (portfolio) and console formatting (stale)
 
 ## AC
+
 - [ ] `pyproject.toml` declares polars and no longer declares pandas
 - [ ] `beangulp-import portfolio` (default and `--orgs`) and `beangulp-import stale` produce the same values, ordering, and structure as today (table styling may differ)
 - [ ] `bean-pod amortization` screen table and beancount export produce the same values, ordering, and structure as today (table styling may differ; confirmed by the maintainer 2027-01-02)
 - [ ] Full test suite and CI pass with no behavior changes
 
 <!-- tickets:research -->
+
 ## What pandas actually does in this package
 
-Only 4 modules import pandas; no test file does, and there is no pandas I/O (no read_/to_ file methods), no groupby, no .dt, no rolling anywhere (scout, full map in this ticket's context).
+Only 4 modules import pandas; no test file does, and there is no pandas I/O (no read*/to* file methods), no groupby, no .dt, no rolling anywhere (scout, full map in this ticket's context).
 
-1. `amortization.py:52-124` is the only module with real pandas *logic*: `pd.date_range(freq="MS")` for month-start payment dates, a float64 frame skeleton with a 1-based period index, `cumsum` + `clip` for `principal_cum`, and a final `select_dtypes+round(2)`. The per-period amounts are closed-form from `numpy-financial` (`pmt`/`ppmt`/`ipmt`, lines 93-110), not a row-to-row recurrence — the math is fully vectorizable and the frame is mostly a vehicle for `cumsum`/rounding.
+1. `amortization.py:52-124` is the only module with real pandas _logic_: `pd.date_range(freq="MS")` for month-start payment dates, a float64 frame skeleton with a 1-based period index, `cumsum` + `clip` for `principal_cum`, and a final `select_dtypes+round(2)`. The per-period amounts are closed-form from `numpy-financial` (`pmt`/`ppmt`/`ipmt`, lines 93-110), not a row-to-row recurrence — the math is fully vectorizable and the frame is mostly a vehicle for `cumsum`/rounding.
 2. Everything else is display-only: `models.py:29-31` (`Statement.as_dataframe`, a `from_records` construct used only by `bean-pod preview` at `beanpod.py:33`), `beanpod.py:68-71` (`--latest-payments` mask + `pd.option_context` screen render for amortization), and `stale_accounts.py:93-109` + `beangulp_importer.py:164` (`to_dataframe` + `.to_string(index=False)` for `beangulp-import stale`).
-3. The ticket's premise that "portfolio ... builds pandas DataFrames" is **not correct**: `sanitized_portfolio.py` has no pandas import at all — `render_markdown` (lines 221-284) is hand-rolled string building. Portfolio rendering would be reworked *from scratch* onto polars, not migrated.
+3. The ticket's premise that "portfolio ... builds pandas DataFrames" is **not correct**: `sanitized_portfolio.py` has no pandas import at all — `render_markdown` (lines 221-284) is hand-rolled string building. Portfolio rendering would be reworked _from scratch_ onto polars, not migrated.
 
 ## What the ACs pin, and what is unguarded
 
@@ -64,12 +67,13 @@ The maintainer picked A. Three experiments de-risk the byte-identical AC:
 
 1. **Amortization math is bit-identical when the same numpy ops are kept.** The current code's pandas frame is a vehicle for numpy-financial closed forms (`pmt`/`ppmt`/`ipmt` with signature `(rate, period, nper, pv)`) plus `cumsum`, `clip`, and a final `.round(2)`. Recomputing with `npf` + `np.cumsum`/`np.clip`/`np.round` and building a `pl.DataFrame` from the arrays reproduces **all 7 numeric columns bit-for-bit** (sha256 of the float64 bytes equal to the pandas baseline; month-start date list equal). Consequence: the port should compute in numpy exactly as today and use polars as the storage/display frame — do **not** re-express the math in polars expressions, and keep `round(Decimal(float64), 2)` in the beancount export. One adaptation: the export reads `row.date.date()` (a pandas Timestamp); a polars row gives `dt.date` directly.
 2. **The beancount export is byte-identical by construction** once the frame values are (it only reads row values + dates through Decimal rounding; the 1884-byte baseline export was captured for the future golden test — the export currently has no test at all).
-3. **Polars MARKDOWN needs three hide options to be GitHub-clean.** `pl.Config(tbl_formatting="MARKDOWN")` alone emits a `shape:` line, a dtype line, and a `| --- |` alignment line. With `tbl_hide_dataframe_shape=True, tbl_hide_dtype_separator=True, tbl_hide_column_data_types=True` the output is exactly `| header |` / `|----|` / data rows — valid markdown, no post-processing. Floats render with shortest-roundtrip formatting (`31.750000000000004` → `31.75`), which is *not* `:.1f`: the portfolio's percentage formatting must stay in Python (pre-format as strings) before building the frame.
+3. **Polars MARKDOWN needs three hide options to be GitHub-clean.** `pl.Config(tbl_formatting="MARKDOWN")` alone emits a `shape:` line, a dtype line, and a `| --- |` alignment line. With `tbl_hide_dataframe_shape=True, tbl_hide_dtype_separator=True, tbl_hide_column_data_types=True` the output is exactly `| header |` / `|----|` / data rows — valid markdown, no post-processing. Floats render with shortest-roundtrip formatting (`31.750000000000004` → `31.75`), which is _not_ `:.1f`: the portfolio's percentage formatting must stay in Python (pre-format as strings) before building the frame.
 4. **Stale CLI screen format.** Polars default box drawing breaks `test_stale_accounts.py:129-131` (rows start with `│`/`┌`, not the account name). `tbl_formatting="ASCII_NO_BORDERS"` rows start with a single space + cell text, so the existing `line.lstrip().startswith(...)` filter still passes; the AC allows the styling to differ.
 
 Open items for the plan: a golden test for the beancount export (capture `/tmp/export_baseline.txt` as the reference, or commit a fixture); version lower bound for polars from the regenerated lock (2.2.0 at research time, monthly release cadence); whether `bean-pod preview`'s repr (pandas repr → polars repr) is acceptable as-is (no test pins it).
 
 <!-- tickets:approaches -->
+
 The maintainer picked approach A (2027-01-02): adopt polars per the ticket.
 
 **A. Adopt polars (picked).** One dependency replaced by another; the package drops pandas, and every display path gets polars' native formatting. The research experiments proved the byte-identical beancount export is achievable (numpy compute + polars frame), so A's risk is bounded and the plan below sequences it.
@@ -80,6 +84,7 @@ Rejected:
 - C. Hybrid — keep a frame library only for amortization. Functionally A minus the display ports; it would keep pandas, the dependency this ticket exists to remove, for a 10-line computation.
 
 <!-- tickets:plan -->
+
 # CO-003 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -114,10 +119,12 @@ Rejected:
 ### Task 1: Golden tests for the untested amortization outputs
 
 **Files:**
+
 - Create: `tests/fixtures/amortization_export.txt`
 - Modify: `tests/test_amortization.py`
 
 **Interfaces:**
+
 - Consumes: `LoanDetail`, `amortization_table(loan) -> pd.DataFrame` (pandas, as today), `output_beancount_amortization_table(df, loan)`
 - Produces: the golden export file Task 2 must reproduce byte-for-byte; a CLI test pinning `bean-pod amortization` output
 
@@ -139,10 +146,12 @@ def test_beancount_export_matches_golden():
 ### Task 2: Port the amortization table to a polars frame
 
 **Files:**
+
 - Modify: `src/copeland_ledger/amortization.py`
 - Modify: `tests/test_amortization.py` (rewrite pandas-idiom assertions)
 
 **Interfaces:**
+
 - Consumes: numpy-financial `pmt(rate, nper, pv)`, `ppmt(rate, period, nper, pv)`, `ipmt(rate, period, nper, pv)` (arg order per research)
 - Produces: `amortization_table(loan: LoanDetail) -> pl.DataFrame` with column order `date, payment, principal, interest, principal_addl, monthly_payment, curr_balance, principal_cum, currency`; `output_beancount_amortization_table(df: pl.DataFrame, loan: LoanDetail)` reading `row["date"]` as `dt.date` (no `.date()` call)
 
@@ -156,11 +165,13 @@ def test_beancount_export_matches_golden():
 ### Task 3: Rework the stale renderer onto polars
 
 **Files:**
+
 - Modify: `src/copeland_ledger/reports/stale_accounts.py`
 - Modify: `src/copeland_ledger/scripts/beangulp_importer.py` (the stale command's print)
 - Modify: `tests/test_stale_accounts.py`
 
 **Interfaces:**
+
 - Produces: `to_frame(report: list[StaleReport]) -> pl.DataFrame` (replaces `to_dataframe`); the stale command prints via `str(df)` under `pl.Config(tbl_formatting="ASCII_NO_BORDERS")` (rows start with a space, so the existing `line.lstrip().startswith(...)` filter keeps passing)
 
 - [ ] **Step 1: Rename/retype `to_dataframe` → `to_frame`** returning `pl.DataFrame([{...} for r in report], schema=...)` keeping the `"-"` string placeholders; update the import at `beangulp_importer.py`.
@@ -172,9 +183,11 @@ def test_beancount_export_matches_golden():
 ### Task 4: Portfolio markdown via polars tbl_formatting
 
 **Files:**
+
 - Modify: `src/copeland_ledger/reports/sanitized_portfolio.py` (`render_markdown` only)
 
 **Interfaces:**
+
 - Consumes: `PortfolioReport` dataclasses (task-agnostic), the MARKDOWN render recipe from research experiment 3
 - Produces: identical markdown text to today (section headers, exact table structure) — the existing tests are the gate and must pass unchanged
 
@@ -185,10 +198,12 @@ def test_beancount_export_matches_golden():
 ### Task 5: `Statement.as_frame` and the preview command
 
 **Files:**
+
 - Modify: `src/copeland_ledger/models.py`
 - Modify: `src/copeland_ledger/scripts/beanpod.py` (preview)
 
 **Interfaces:**
+
 - Produces: `Statement.as_frame() -> pl.DataFrame` (replaces `as_dataframe`; `InvestStatement` inherits it); preview prints `str(frame)`
 
 - [ ] **Step 1: Rename `as_dataframe` → `as_frame`** building `pl.DataFrame([t.model_dump() for t in self.transactions])`; update the `bean-pod preview` print.
@@ -199,6 +214,7 @@ def test_beancount_export_matches_golden():
 ### Task 6: Drop pandas, declare polars, final lock
 
 **Files:**
+
 - Modify: `pyproject.toml`, `uv.lock`
 
 - [ ] **Step 1: Edit `pyproject.toml`**: remove `pandas>=3.0.6`; add `polars` with its lower bound taken from the regenerated `uv.lock` (the established CO-002 pattern: bound == locked version).

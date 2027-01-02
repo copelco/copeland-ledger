@@ -2,13 +2,13 @@
 id: CO-002
 github_issue: null
 github_url: null
-last_synced: '2027-01-02T17:41:39.350265+00:00'
+last_synced: "2027-01-02T17:41:39.350265+00:00"
 synced_hash: null
 title: Match dependencies and README to the package role
 type: Task
-assignee: '@me'
+assignee: "@me"
 labels:
-- phase/done
+  - phase/done
 context:
   relates_to: []
 ---
@@ -45,6 +45,7 @@ Dropping these dependencies removes fava and its stack from consumer environment
 The scripts import private beangulp objects (`beangulp._archive`, `_extract`, `_identify`, `_importer`). They exist in 0.2.0, but a later beangulp can rename them freely. Bound the dependency (e.g. `beangulp>=0.2.0,<1.0`) until beangulp 1.0 freezes that API.
 
 <!-- tickets:research -->
+
 ## What the code imports
 
 1. The code in `src/` and `tests/` imports ten third-party packages: `beancount`, `beangulp`, `click`, `numpy-financial`, `pandas`, `pypdf`, `pydantic`, `structlog`, `ofxtools`, and `yaml`.
@@ -109,6 +110,7 @@ The ledger repo installs copeland-ledger as a git dependency. Its own `pyproject
 8. Packaging status: version 0.1.0 with no version bumps, no git tags, and a single test-only GitHub workflow (no PyPI publish). The hatch config sets `metadata.allow-direct-references = true`, and PyPI rejects direct references by default.
 
 <!-- tickets:approaches -->
+
 The maintainer picked approach A (2026-12-29), with the four calls inside it.
 
 ## Overall shape

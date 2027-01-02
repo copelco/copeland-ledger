@@ -57,8 +57,7 @@ def amortization_table(loan: LoanDetail) -> pl.DataFrame:
     Based on:
     https://github.com/chris1610/pbpython/blob/master/notebooks/Amortization-Model-Article.ipynb
 
-    The math runs in numpy (numpy-financial closed forms) so the values stay
-    bit-identical to the original pandas implementation; polars is the frame.
+    The math runs in numpy; polars holds the result.
     """
     n = loan.years * loan.payments_year
     periods = np.arange(1, n + 1)
@@ -71,9 +70,7 @@ def amortization_table(loan: LoanDetail) -> pl.DataFrame:
     monthly_payment = np.full(n, loan.monthly_payment)
 
     # Cumulative principal payments, clipped so they never exceed the loan
-    principal_cum = np.clip(
-        np.cumsum(principal + principal_addl), -loan.principal, None
-    )
+    principal_cum = np.clip(np.cumsum(principal + principal_addl), -loan.principal, None)
     curr_balance = loan.principal + principal_cum
 
     # Month-start payment dates

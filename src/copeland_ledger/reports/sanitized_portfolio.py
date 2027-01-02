@@ -205,8 +205,8 @@ _PERCENT_NUMBER = re.compile(r"(?<![\w.\-])\d+(?:\.\d+)?")
 def _render_markdown_table(df: pl.DataFrame) -> list[str]:
     """Render a frame as GitHub markdown lines with single-space cells.
 
-    polars pads cells to the column width; normalizing each line keeps the
-    output byte-stable (and matches the pre-polars layout).
+    Polars pads cells to the column width; normalizing each line keeps the
+    layout deterministic.
     """
     with pl.Config(
         tbl_formatting="MARKDOWN",
@@ -217,7 +217,9 @@ def _render_markdown_table(df: pl.DataFrame) -> list[str]:
         lines = str(df).splitlines()
     rendered = []
     for line in lines:
-        cells = [re.sub(r"-{3,}", "---", cell.strip()) for cell in line.strip().strip("|").split("|")]
+        cells = [
+            re.sub(r"-{3,}", "---", cell.strip()) for cell in line.strip().strip("|").split("|")
+        ]
         rendered.append("| " + " | ".join(cells) + " |")
     return rendered
 
