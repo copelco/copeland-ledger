@@ -1,4 +1,7 @@
-"""Sanitized portfolio export: percentage-only holdings summary, no amounts or names."""
+"""Percentage-only portfolio report for cloud-model review.
+
+Labels and tickers replace account paths and institutions.
+"""
 
 import re
 from collections.abc import Sequence
@@ -15,7 +18,7 @@ from copeland_ledger.reports.common import closed_accounts
 
 # Words that appear in account paths but carry no identity.
 GENERIC_SEGMENTS = {"Assets", "Liabilities", "Equity", "Expenses", "Income", "US", "Cash"}
-# Common ISO-4217 codes the gate rejects outright; tickers must never be added here.
+# Common ISO-4217 codes the gate rejects outright. Never add tickers.
 CURRENCY_CODES = {"USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "SEK", "NOK", "NZD", "MXN"}
 
 
@@ -31,7 +34,7 @@ class PositionReport:
 
 @dataclass(frozen=True)
 class AccountReport:
-    """One (tax_type, owner) bucket; the raw account paths must never be rendered."""
+    """One (tax_type, owner) bucket. Raw account paths must not be rendered from it."""
 
     label: str
     tax_type: str
@@ -51,7 +54,7 @@ def _in_scope(account: str, prefixes: Sequence[str]) -> bool:
 
 
 def _resolve(investment_accounts: Sequence[Account], account: str) -> Account:
-    """Longest-prefix match for a scoped account; fail closed when unmapped."""
+    """Longest-prefix match for a scoped account. Unmapped accounts fail closed."""
     matches = [
         mapped
         for mapped in investment_accounts
@@ -67,7 +70,7 @@ def _resolve(investment_accounts: Sequence[Account], account: str) -> Account:
 def build_portfolio(
     entries: Sequence[data.Directive], config: Config
 ) -> tuple[PortfolioReport, list[str]]:
-    """Build the percentage-only portfolio report. Returns (report, warnings)."""
+    """Build the percentage-only portfolio report."""
     if config.base_currency is None:
         raise ValueError("base_currency is not set in accounts.yaml")
     if not config.investment_prefixes:
@@ -98,7 +101,7 @@ def build_portfolio(
             cost = get_cost(beancount_position.get_position(posting))
             costs[key] = (costs.get(key) or 0) + cost.number
 
-    # Mark each sub-account to market in the base currency; skip negative balances with a warning.
+    # Mark each sub-account to market in the base currency. Negative balances warn and skip.
     sub_values: dict[str, list[tuple[str, float, float]]] = {}
     for (account, commodity), net_number in sorted(units.items()):
         value = convert_position(
@@ -118,15 +121,14 @@ def build_portfolio(
     if total <= 0:
         raise ValueError("no investment value to report under the configured prefixes")
 
-    # Group sub-accounts by their mapped statement account.
     by_mapped: dict[str, list[tuple[str, float, float]]] = {}
     for account in sorted(sub_values):
         mapped = resolution[account]
         by_mapped.setdefault(mapped.bean_account, []).extend(sub_values[account])
 
-    # Merge real accounts that share (tax_type, owner) into one bucket; the report
-    # shows one row per bucket. Parts carry their real account's value, org and
-    # taxable flag so per-account percentages and gains stay meaningful.
+    # Merge real accounts sharing (tax_type, owner) into one report row.
+    # Parts keep their own value, org and taxable flag so per-account percentages
+    # and gains stay meaningful.
     buckets: dict[
         tuple[str, str | None], dict[str, list[tuple[float, float, float, str | None, bool]]]
     ] = {}
@@ -189,7 +191,7 @@ def build_portfolio(
 
 
 def redaction_tokens(entries: Sequence[data.Directive], base_currency: str) -> set[str]:
-    """Account-path segments that would identify accounts, minus generic words and tickers."""
+    """Account-path segments, minus generic words and tickers."""
     tickers: set[str] = set()
     for entry in entries:
         if isinstance(entry, data.Price):
@@ -204,12 +206,12 @@ def redaction_tokens(entries: Sequence[data.Directive], base_currency: str) -> s
     return segments - GENERIC_SEGMENTS - tickers
 
 
-# Standalone number: not part of a word, decimal, or hyphenated identifier (e.g. a dedup suffix).
+# Standalone number: not part of a word, decimal, or hyphenated identifier.
 _PERCENT_NUMBER = re.compile(r"(?<![\w.\-])\d+(?:\.\d+)?")
 
 
 def assert_sanitized(text: str, forbidden_tokens: set[str]) -> list[str]:
-    """Fail-closed check on rendered report text. Returns a list of violations (empty = clean)."""
+    """Scan rendered report text for leaks. Return the violations, empty when clean."""
     violations: list[str] = []
     if "$" in text:
         violations.append("currency symbol '$' found")
@@ -226,10 +228,10 @@ def assert_sanitized(text: str, forbidden_tokens: set[str]) -> list[str]:
 
 
 def render_markdown(report: PortfolioReport, include_orgs: bool = False) -> str:
-    """Deterministic Markdown: labels, percentages, tickers and asset classes only.
+    """Render the report as deterministic Markdown: labels, percentages, tickers and asset classes.
 
-    With include_orgs, institution names are added as a column and the output is
-    no longer sanitized; the caller is responsible for the redaction gate.
+    With include_orgs, institution names are added as a column. The caller skips
+    the redaction gate in that case.
     """
     accounts = sorted(report.accounts, key=lambda a: (-a.weight_pct, a.label))
     lines = ["# Sanitized investment portfolio", "", "## Account allocation", ""]

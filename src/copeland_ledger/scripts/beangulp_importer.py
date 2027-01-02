@@ -59,9 +59,8 @@ def main(ctx: click.Context, ledger_home: Path, config: Path | None):
 
     ledger_config = Config.model_validate(yaml.safe_load(config.read_text()))
     accounts = ledger_config.accounts
-    # Only the ingest subcommands need importers; report subcommands run without them
-    # (their constructors log to stdout and would pollute the report output).
-    # Accounts without an acctid_suffix are portfolio-only and never get importers.
+    # Importers are built only for ingest subcommands (their constructors log to
+    # stdout). Accounts without an acctid_suffix are portfolio-only and get none.
     importable = [account for account in accounts if account.acctid_suffix is not None]
     if ctx.invoked_subcommand in ("identify", "extract", "archive", "import"):
         qfx_importers = [
@@ -114,9 +113,9 @@ main.add_command(_archive, name="archive")
 def portfolio_command(ctx: click.Context, orgs: bool):
     """Print a sanitized (percentage-only) investment portfolio summary.
 
-    Reads the ledger and accounts.yaml under <ledger-home>; accounts with a
+    Reads the ledger and accounts.yaml under <ledger-home>. Accounts with a
     tax_type are investment accounts. The rendered report is redaction-checked
-    before printing; on any violation nothing is written to stdout and the
+    before printing. On any violation nothing is written to stdout and the
     command exits non-zero.
     """
     ledger_home: Path = ctx.parent.params["ledger_home"]

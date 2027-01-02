@@ -41,8 +41,7 @@ def staleness_report(
 
     Accounts with a Close directive are excluded. Sub-account activity rolls up
     to the longest matching statement account. Accounts with no transactions
-    fall back to their last balance assertion, and to stale when they have
-    neither.
+    use their last balance assertion, or count as stale when they have neither.
     """
     statement_names = [account.bean_account for account in accounts]
     closed = closed_accounts(entries)
@@ -92,7 +91,7 @@ def staleness_report(
 
 
 def to_dataframe(report: list[StaleReport]) -> pd.DataFrame:
-    """Render the report as a DataFrame: one row per account, stale first."""
+    """Convert the report to a DataFrame: one row per account, stale first."""
     return pd.DataFrame(
         [
             {
