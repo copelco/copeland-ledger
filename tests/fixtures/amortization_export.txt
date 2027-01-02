@@ -1,0 +1,72 @@
+
+2000-01-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   814.41 USD
+  Expenses:Interest       41.67 USD
+  Assets:Escrow
+
+2000-02-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   817.80 USD
+  Expenses:Interest       38.27 USD
+  Assets:Escrow
+
+2000-03-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   821.21 USD
+  Expenses:Interest       34.87 USD
+  Assets:Escrow
+
+2000-04-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   824.63 USD
+  Expenses:Interest       31.44 USD
+  Assets:Escrow
+
+2000-05-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   828.07 USD
+  Expenses:Interest       28.01 USD
+  Assets:Escrow
+
+2000-06-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   831.52 USD
+  Expenses:Interest       24.56 USD
+  Assets:Escrow
+
+2000-07-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   834.98 USD
+  Expenses:Interest       21.09 USD
+  Assets:Escrow
+
+2000-08-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   838.46 USD
+  Expenses:Interest       17.61 USD
+  Assets:Escrow
+
+2000-09-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   841.95 USD
+  Expenses:Interest       14.12 USD
+  Assets:Escrow
+
+2000-10-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   845.46 USD
+  Expenses:Interest       10.61 USD
+  Assets:Escrow
+
+2000-11-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   848.99 USD
+  Expenses:Interest        7.09 USD
+  Assets:Escrow
+
+2000-12-01 * "Mortgage payment"
+  Assets:Checking       -856.07 USD
+  Liabilities:Mortgage   852.52 USD
+  Expenses:Interest        3.55 USD
+  Assets:Escrow
