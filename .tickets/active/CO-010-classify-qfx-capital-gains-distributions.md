@@ -2,13 +2,13 @@
 id: CO-010
 github_issue: 10
 github_url: https://github.com/copelco/copeland-ledger/issues/10
-last_synced: '2027-01-02T19:38:32.748636+00:00'
+last_synced: "2027-01-02T19:38:32.748636+00:00"
 synced_hash: 03cb5f9ef709c2055ecb2f397350cbb004fca000a1d43999c8a87ae787252e5b
 title: Classify QFX capital gains distributions
 type: Bug
-assignee: '@me'
+assignee: "@me"
 labels:
-- phase/draft
+  - phase/draft
 context:
   relates_to: []
 ---
