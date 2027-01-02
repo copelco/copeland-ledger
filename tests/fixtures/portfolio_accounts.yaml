@@ -1,8 +1,5 @@
 base_currency: USD
 
-investment_prefixes:
-  - Assets:Test:Brokerage
-  - Assets:Test:Retirement
 
 asset_classes:
   AAA: us_stock_index

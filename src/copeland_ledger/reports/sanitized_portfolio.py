@@ -54,17 +54,9 @@ def _in_scope(account: str, prefixes: Sequence[str]) -> bool:
 
 
 def _resolve(investment_accounts: Sequence[Account], account: str) -> Account:
-    """Longest-prefix match for a scoped account. Unmapped accounts fail closed."""
-    matches = [
-        mapped
-        for mapped in investment_accounts
-        if account == mapped.bean_account or account.startswith(mapped.bean_account + ":")
-    ]
-    if not matches:
-        raise ValueError(
-            f"unmapped investment account {account!r}: set tax_type on it in accounts.yaml"
-        )
-    return max(matches, key=lambda mapped: len(mapped.bean_account))
+    """Longest-path match of a scoped account against the investment account paths."""
+    matches = [a for a in investment_accounts if _in_scope(account, [a.bean_account])]
+    return max(matches, key=lambda a: len(a.bean_account))
 
 
 def build_portfolio(
@@ -73,16 +65,15 @@ def build_portfolio(
     """Build the percentage-only portfolio report."""
     if config.base_currency is None:
         raise ValueError("base_currency is not set in accounts.yaml")
-    if not config.investment_prefixes:
-        raise ValueError("investment_prefixes is not set in accounts.yaml")
     warnings: list[str] = []
     investment_accounts = [account for account in config.accounts if account.tax_type]
     open_accounts = {e.account for e in entries if isinstance(e, data.Open)} - closed_accounts(
         entries
     )
-    scoped = {
-        account for account in open_accounts if _in_scope(account, config.investment_prefixes)
-    }
+    # Investment accounts are scoped by their own bean_account paths; accounts
+    # without a tax_type are simply out of scope.
+    paths = [account.bean_account for account in investment_accounts]
+    scoped = {account for account in open_accounts if _in_scope(account, paths)}
     resolution = {account: _resolve(investment_accounts, account) for account in scoped}
 
     price_map = beancount_prices.build_price_map(entries)

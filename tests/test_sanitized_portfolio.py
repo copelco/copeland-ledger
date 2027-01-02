@@ -30,7 +30,6 @@ def load_config():
 def test_config_loads():
     config = load_config()
     assert config.base_currency == "USD"
-    assert config.investment_prefixes == ["Assets:Test:Brokerage", "Assets:Test:Retirement"]
     assert config.asset_classes == {
         "AAA": "us_stock_index",
         "BBB": "us_stock",
@@ -58,12 +57,13 @@ def test_report_covers_mapped_accounts_only():
     assert all("Home" not in a.label for a in report.accounts)
 
 
-def test_unmapped_account_fails_closed():
+def test_account_without_tax_type_is_out_of_scope():
     config = load_config()
     roth = next(a for a in config.accounts if a.bean_account == "Assets:Test:Retirement:RothIRA")
     roth.tax_type = None
-    with pytest.raises(ValueError, match="RothIRA"):
-        build_portfolio(load_entries(), config)
+    report, _ = build_portfolio(load_entries(), config)
+    # The unlabeled roth and its sub-accounts drop out of the report entirely.
+    assert all(a.label != "roth_ira (owner_2)" for a in report.accounts)
 
 
 def test_negative_balance_skipped_with_warning():

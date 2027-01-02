@@ -57,5 +57,4 @@ class Config(BaseModel):
     accounts: list[Account]
     loans: dict[str, Loan] | None = None
     base_currency: str | None = None
-    investment_prefixes: list[str] = []
     asset_classes: dict[str, str] = {}
