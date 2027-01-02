@@ -1,6 +1,5 @@
 from decimal import Decimal
 
-import pytest
 from click.testing import CliRunner
 
 from copeland_ledger.models import InvestStatement, InvestType
