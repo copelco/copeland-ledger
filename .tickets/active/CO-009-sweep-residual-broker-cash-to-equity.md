@@ -1,5 +1,5 @@
 ---
-id: CO-008
+id: CO-009
 github_issue: 9
 github_url: https://github.com/copelco/copeland-ledger/issues/9
 last_synced: '2027-01-02T19:38:30.038023+00:00'
