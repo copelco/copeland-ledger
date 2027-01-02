@@ -1,14 +1,33 @@
 # copeland-ledger
 
-My tools for tracking expenses using beancount: Double-Entry Accounting from
-Text Files. This project uses the following packages:
+Importers and tools for a personal beancount ledger. The package provides
+the `beangulp-import` and `bean-pod` console scripts; it is installed as a
+dependency of a ledger repository, which owns the rest of the environment
+(fava, bean-price, ...).
 
-- [Beancount](https://beancount.github.io/) (3.0): Double-Entry Accounting from Text Files
+Built on:
+
+- [Beancount](https://beancount.github.io/): Double-Entry Accounting from Text Files
 - [Beangulp](https://github.com/beancount/beangulp): Importers framework for Beancount
 - [ofxtools](https://github.com/csingley/ofxtools): Python library for working with OFX files
-- [Fava](https://beancount.github.io/fava/): Web interface for Beancount
 
-## Setup
+## Use it in a ledger repo
+
+Declare the package in the ledger repo's `pyproject.toml` with a uv git
+source, alongside the tools that repo runs itself:
+
+```toml
+[project]
+dependencies = [
+    "copeland-ledger",
+    "fava",
+]
+
+[tool.uv.sources]
+copeland-ledger = { git = "https://github.com/copelco/copeland-ledger.git" }
+```
+
+Then set up the environment:
 
 1. Configure your Python environment:
 
@@ -27,13 +46,7 @@ Text Files. This project uses the following packages:
    curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
 
-3. Install the required dependencies using `uv`:
-
-   ```shell
-   uv sync --all-extras
-   ```
-
-4. Create a configuration file for your accounts.
+3. Create a configuration file for your accounts.
 
    ```yaml
    # example $LEDGER_HOME/accounts.yaml
@@ -43,13 +56,7 @@ Text Files. This project uses the following packages:
        acctid_suffix: "1111"
    ```
 
-5. Import data using the instructions below.
-
-6. Run fava!
-
-   ```shell
-   uv run fava $LEDGER_HOME/ledger.beancount
-   ```
+4. Import data using the instructions below.
 
 ## Import data
 
@@ -71,12 +78,6 @@ Extract the data:
 uv run beangulp-import extract
 ```
 
-Check the data:
-
-```shell
-uv run bean-check $LEDGER_HOME/ledger.beancount
-```
-
 Archive the data:
 
 ```shell
@@ -90,13 +91,6 @@ For example:
 
 ```shell
 uv run beangulp-import archive path/to/downloads --destination=documents
-```
-
-Fetch latest price of stocks:
-
-```shell
-uv run bean-price $LEDGER_HOME/ledger.beancount
-uv run bean-price --update $LEDGER_HOME/ledger.beancount >> $LEDGER_HOME/accounts/2026.prices.beancount
 ```
 
 ## Helpful Links
