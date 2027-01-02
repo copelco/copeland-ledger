@@ -1,6 +1,5 @@
 base_currency: USD
 
-
 asset_classes:
   AAA: us_stock_index
   BBB: us_stock
