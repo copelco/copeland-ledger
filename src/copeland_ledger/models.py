@@ -2,7 +2,7 @@ import datetime as dt
 from decimal import Decimal
 from enum import StrEnum
 
-import pandas as pd
+import polars as pl
 from pydantic import BaseModel, Field
 
 
@@ -26,9 +26,9 @@ class Statement(BaseModel):
     balance_amount: Decimal | None = None
     balance_date: dt.date | None = None
 
-    def as_dataframe(self) -> pd.DataFrame:
-        """Return the statement as a pandas DataFrame."""
-        return pd.DataFrame.from_records([trans.model_dump() for trans in self.transactions])
+    def as_frame(self) -> pl.DataFrame:
+        """Return the statement as a polars DataFrame."""
+        return pl.DataFrame([trans.model_dump() for trans in self.transactions])
 
 
 class StatementList(BaseModel):

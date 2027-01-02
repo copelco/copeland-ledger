@@ -31,7 +31,8 @@ def preview(home, filename):
     path = Path(home) / "downloads" / filename
     statement_list = load(path=path)
     for statement in statement_list.statements:
-        print(statement.as_dataframe())
+        with pl.Config(tbl_width_chars=10_000, tbl_rows=10_000):
+            print(statement.as_frame())
 
 
 @click.command()
