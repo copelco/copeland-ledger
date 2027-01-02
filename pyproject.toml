@@ -18,7 +18,14 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["jupyterlab", "pre-commit", "pytest", "pytest-cov", "ruff"]
+dev = [
+    "jupyterlab",
+    "polars>=2.2.0",
+    "pre-commit",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
 
 [project.scripts]
 beangulp-import = "copeland_ledger.scripts.beangulp_importer:main"

@@ -2,8 +2,9 @@ import datetime as dt
 from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import numpy_financial as npf
-import pandas as pd
+import polars as pl
 import yaml
 from beancount.core import amount, data, flags
 from beancount.parser import printer
@@ -49,89 +50,59 @@ class LoanDetail(BaseModel):
         return -value if value > 0 else value
 
 
-def amortization_table(loan: LoanDetail) -> pd.DataFrame:
+def amortization_table(loan: LoanDetail) -> pl.DataFrame:
     """
     Calculate the amortization schedule given the loan details.
 
     Based on:
     https://github.com/chris1610/pbpython/blob/master/notebooks/Amortization-Model-Article.ipynb
+
+    The math runs in numpy (numpy-financial closed forms) so the values stay
+    bit-identical to the original pandas implementation; polars is the frame.
     """
-    # Create an index of the payment dates
-    rng = pd.date_range(
-        name="date",
-        start=loan.start_date,
-        periods=loan.years * loan.payments_year,
-        freq="MS",
+    n = loan.years * loan.payments_year
+    periods = np.arange(1, n + 1)
+    rate = loan.interest_rate / loan.payments_year
+
+    payment = npf.pmt(rate, n, loan.principal)
+    principal = npf.ppmt(rate, periods, n, loan.principal)
+    interest = npf.ipmt(rate, periods, n, loan.principal)
+    principal_addl = np.full(n, loan.addl_principal)
+    monthly_payment = np.full(n, loan.monthly_payment)
+
+    # Cumulative principal payments, clipped so they never exceed the loan
+    principal_cum = np.clip(
+        np.cumsum(principal + principal_addl), -loan.principal, None
+    )
+    curr_balance = loan.principal + principal_cum
+
+    # Month-start payment dates
+    year, month = loan.start_date.year, loan.start_date.month
+    dates = [dt.date(year + (month + i - 1) // 12, (month + i - 1) % 12 + 1, 1) for i in range(n)]
+
+    return pl.DataFrame(
+        {
+            "date": dates,
+            "payment": np.round(payment, 2),
+            "principal": np.round(principal, 2),
+            "interest": np.round(interest, 2),
+            "principal_addl": np.round(principal_addl, 2),
+            "monthly_payment": np.round(monthly_payment, 2),
+            "curr_balance": np.round(curr_balance, 2),
+            "principal_cum": np.round(principal_cum, 2),
+            "currency": [loan.currency] * n,
+        }
     )
 
-    # Build up the Amortization schedule as a DataFrame
-    df = pd.DataFrame(
-        index=rng,
-        columns=[
-            "payment",
-            "principal",
-            "interest",
-            "principal_addl",
-            "monthly_payment",
-            "curr_balance",
-            "principal_cum",
-            "currency",
-        ],
-        dtype="float",
-    )
 
-    # Add index by period (start at 1 not 0)
-    df.reset_index(inplace=True)
-    df.index += 1
-    df.index.name = "period"
-
-    df["currency"] = loan.currency
-    df["monthly_payment"] = loan.monthly_payment
-
-    # Calculate the payment, principal and interests amounts using built in
-    # Numpy functions
-    per_payment = npf.pmt(
-        loan.interest_rate / loan.payments_year,
-        loan.years * loan.payments_year,
-        loan.principal,
-    )
-    df["payment"] = per_payment
-    df["principal"] = npf.ppmt(
-        loan.interest_rate / loan.payments_year,
-        df.index,
-        loan.years * loan.payments_year,
-        loan.principal,
-    )
-    df["interest"] = npf.ipmt(
-        loan.interest_rate / loan.payments_year,
-        df.index,
-        loan.years * loan.payments_year,
-        loan.principal,
-    )
-    df["principal_addl"] = loan.addl_principal
-
-    # Store the Cumulative Principal Payments and ensure it never gets larger
-    # than the original principal
-    df["principal_cum"] = (df["principal"] + df["principal_addl"]).cumsum()
-    df["principal_cum"] = df["principal_cum"].clip(lower=float(-loan.principal))
-    # Calculate the current balance for each period
-    df["curr_balance"] = loan.principal + df["principal_cum"]
-
-    # Round the values
-    numeric = df.select_dtypes("number")
-    df[numeric.columns] = numeric.round(2)
-
-    return df
-
-
-def output_beancount_amortization_table(df: pd.DataFrame, loan: LoanDetail):
+def output_beancount_amortization_table(df: pl.DataFrame, loan: LoanDetail):
     """Output the amortization table as Beancount transactions."""
     entries = []
-    for row in df.itertuples():
-        payment_amount = round(Decimal(row.monthly_payment), 2)
-        principle_amount = abs(round(Decimal(row.principal), 2))
-        interest_amount = abs(round(Decimal(row.interest), 2))
-        currency: str = row.currency
+    for row in df.iter_rows(named=True):
+        payment_amount = round(Decimal(row["monthly_payment"]), 2)
+        principle_amount = abs(round(Decimal(row["principal"]), 2))
+        interest_amount = abs(round(Decimal(row["interest"]), 2))
+        currency: str = row["currency"]
 
         payment = data.Posting(
             account=loan.account_bank,
@@ -168,7 +139,7 @@ def output_beancount_amortization_table(df: pd.DataFrame, loan: LoanDetail):
         fileloc = data.new_metadata("<build_transaction>", 0)
         transaction = data.Transaction(
             meta=fileloc,
-            date=row.date.date(),
+            date=row["date"],
             flag=flags.FLAG_OKAY,
             payee=None,
             narration="Mortgage payment",

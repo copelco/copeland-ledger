@@ -3,6 +3,7 @@ import io
 from contextlib import redirect_stdout
 from pathlib import Path
 
+import pytest
 import yaml
 from click.testing import CliRunner
 
@@ -89,12 +90,22 @@ def test_amortization_table():
     )
     df = amortization_table(loan)
     assert df.shape == (12, 9)
-    assert df["payment"].sum() == -10272.84
-    assert df["principal"].sum() == -10000.0
-    assert df["interest"].sum() == -272.89
+    # Sums use approx: polars pairwise summing can differ in the last ulp;
+    # per-value bit-identity is pinned by the golden export test.
+    assert df["payment"].sum() == pytest.approx(-10272.84)
+    assert df["principal"].sum() == pytest.approx(-10000.0)
+    assert df["interest"].sum() == pytest.approx(-272.89)
     assert df["principal_addl"].sum() == 0
-    assert df["monthly_payment"].sum() == -10272.84
-    assert df.iloc[-1]["curr_balance"] == 0
+    assert df["monthly_payment"].sum() == pytest.approx(-10272.84)
+    assert df["curr_balance"][-1] == 0
+
+
+def test_amortization_table_dates_roll_over_years():
+    loan = _loan_b()
+    dates = amortization_table(loan)["date"].to_list()
+    assert dates[:3] == [dt.date(2000, 7, 1), dt.date(2000, 8, 1), dt.date(2000, 9, 1)]
+    assert dates[12] == dt.date(2001, 7, 1)
+    assert len(dates) == 24
 
 
 def test_beancount_export_matches_golden():

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import click
 import pandas as pd
+import polars as pl
 
 from copeland_ledger.amortization import (
     LoanDetail,
@@ -65,10 +66,19 @@ def amortization(config_path: Path, loan_name: str, show_table: bool, latest_pay
     table_df = amortization_table(loan=loan)
     if latest_payments:
         start = dt.date.today() - dt.timedelta(days=120)
-        table_df = table_df[table_df["date"] > str(start)][:10]
+        table_df = table_df.filter(pl.col("date") > start).head(10)
     if show_table:
-        with pd.option_context("display.max_rows", 250):
-            click.echo(table_df)
+        display = table_df.with_columns(
+            [pl.format("{:.2f}", pl.col(c)) for c in table_df.columns if c not in ("date", "currency")]
+        )
+        with pl.Config(
+            tbl_formatting="ASCII_NO_BORDERS",
+            tbl_hide_dataframe_shape=True,
+            tbl_width_chars=10_000,
+            tbl_rows=10_000,
+            tbl_cols=9,
+        ):
+            click.echo(str(display))
             return
     output_beancount_amortization_table(df=table_df, loan=loan)
 
