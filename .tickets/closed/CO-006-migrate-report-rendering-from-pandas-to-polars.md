@@ -2,15 +2,15 @@
 id: CO-006
 github_issue: 6
 github_url: https://github.com/copelco/copeland-ledger/issues/6
-last_synced: "2027-01-02T18:12:07.489732+00:00"
+last_synced: '2027-01-02T19:56:48.414098+00:00'
 synced_hash: 9c0f4870a4c2ccdbe47ec7a9f9bfa4b6da4482e4c4c9c72c92b9d4f6cf3157ce
 title: Migrate report rendering from pandas to polars
-assignee: "@me"
+assignee: '@me'
 labels:
-  - phase/in-progress
+- phase/done
 context:
   relates_to:
-    - CO-002
+  - CO-002
 ---
 
 As a copeland-ledger maintainer, I want the report and table rendering to use polars instead of pandas, so that tables render with polars' native formatting (including `pl.Config(tbl_formatting="MARKDOWN")` for the portfolio report) and copeland-ledger drops its pandas dependency.
