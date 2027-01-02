@@ -13,6 +13,9 @@ class Account(BaseModel):
     """
     Config for an account to import transactions from.
 
+    Accounts without an acctid_suffix are portfolio-only: they take part in
+    reports (stale, portfolio) but no importer is built for them.
+
     Sample account YAML:
         bean_account: Assets:Example:FirstBank:Checking
         org: First Bank
@@ -20,14 +23,18 @@ class Account(BaseModel):
         pdf_archive:
             org: First Bank
         cadence: monthly  # optional; "quarterly" relaxes the stale threshold
+        tax_type: roth_ira  # optional; portfolio report label (implies investment)
+        owner: owner_1  # optional; anonymous owner tag for the portfolio report
     """
 
     bean_account: str
-    org: str
-    acctid_suffix: str
+    org: str | None = None
+    acctid_suffix: str | None = None
     pdf_archive: PdfArchive | None = None
     section_name: str | None = None
     cadence: str | None = None
+    tax_type: str | None = None
+    owner: str | None = None
 
 
 class Loan(BaseModel):
@@ -49,3 +56,5 @@ class Config(BaseModel):
 
     accounts: list[Account]
     loans: dict[str, Loan] | None = None
+    base_currency: str | None = None
+    asset_classes: dict[str, str] = {}

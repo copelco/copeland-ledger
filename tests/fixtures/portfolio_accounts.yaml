@@ -1,0 +1,26 @@
+base_currency: USD
+
+asset_classes:
+  AAA: us_stock_index
+  BBB: us_stock
+  CCC: us_stock_index
+  DDD: global_stock_index
+
+accounts:
+  - bean_account: Assets:Test:Brokerage
+    org: Test
+    acctid_suffix: "1111"
+    tax_type: taxable
+    owner: owner_1
+  - bean_account: Assets:Test:Retirement:Pretax401k
+    org: Test
+    acctid_suffix: "2222"
+    tax_type: pretax_401k
+    owner: owner_1
+  - bean_account: Assets:Test:Retirement:RothIRA
+    org: Test
+    acctid_suffix: "3333"
+    tax_type: roth_ira
+    owner: owner_2
+  - bean_account: Assets:Test:Home
+    # Portfolio-only account: no importer fields, no tax_type.

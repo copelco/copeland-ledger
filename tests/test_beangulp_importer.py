@@ -110,6 +110,17 @@ def test_no_argument_commands_use_ledger_home(tmp_path, monkeypatch):
         assert result.exit_code == 0, (command, result.output, result.exception)
 
 
+def test_portfolio_only_account_is_skipped_by_importers(tmp_path, monkeypatch):
+    # An account without acctid_suffix is portfolio-only: no importer is built for it.
+    home = make_ledger_home(tmp_path)
+    (home / "accounts.yaml").write_text(
+        ACCOUNTS_YAML + "  - bean_account: Assets:US:Test:Roth\n    tax_type: roth_ira\n"
+    )
+    monkeypatch.setenv("LEDGER_HOME", str(home))
+    result = CliRunner().invoke(main, ["identify"])
+    assert result.exit_code == 0, result.output
+
+
 def test_missing_ledger_home_fails_cleanly(tmp_path, monkeypatch):
     monkeypatch.delenv("LEDGER_HOME", raising=False)
     result = CliRunner().invoke(main, ["identify"])
