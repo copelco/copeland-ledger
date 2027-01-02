@@ -47,7 +47,7 @@ class Security(BaseModel):
     """Simple representation of a security."""
 
     ticker: str
-    sec_id: int
+    sec_id: str
     name: str
     type: str
     unit_price: Decimal
@@ -82,7 +82,7 @@ class InvestStatement(Statement):
     # OFX statements may omit DTASOF.
     date: dt.datetime | None = None
     broker: str
-    securities: dict[int, Security] = Field(repr=False)
+    securities: dict[str, Security] = Field(repr=False)
     transactions: list[InvestTransaction] = Field(repr=False)
 
 

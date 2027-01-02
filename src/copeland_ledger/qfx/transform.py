@@ -86,7 +86,7 @@ def transform_transaction(ofx_transaction: STMTTRN, currency: str) -> Transactio
 # Investment statements
 
 
-def transform_invest_securities(ofx: OFX) -> dict[int, Security]:
+def transform_invest_securities(ofx: OFX) -> dict[str, Security]:
     """Parse OFX securities and return a map of IDs to Security objects."""
     securities: dict[int, Security] = {}
     ofx_securities: list[MFINFO | SECINFO] = ofx.securities
@@ -150,7 +150,7 @@ def transform_invest_transaction(
     currency: str,
 ) -> InvestTransaction:
     """Create an InvestTransaction from an OFX transaction."""
-    ticker = securities[int(transaction.secid.uniqueid)].ticker
+    ticker = securities[transaction.secid.uniqueid].ticker
     if isinstance(transaction, (INCOME, REINVEST, SELLMF, TRANSFER)):
         return transform_invtran(transaction=transaction, ticker=ticker, currency=currency)
     elif isinstance(transaction, BUYMF):
