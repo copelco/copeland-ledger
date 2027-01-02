@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import click
-import polars as pl
 import structlog
 import yaml
 from beangulp import _archive, _extract, _identify, _importer
@@ -162,16 +161,8 @@ def stale_command(ctx: click.Context):
     if errors:
         click.echo(f"{len(errors)} ledger validation error(s) ignored; see bean-check", err=True)
     report = staleness_report(entries, accounts, dt.date.today())
-    frame = to_frame(report)
-    with pl.Config(
-        tbl_formatting="ASCII_NO_BORDERS",
-        tbl_hide_dataframe_shape=True,
-        tbl_hide_column_data_types=True,
-        tbl_hide_dtype_separator=True,
-        tbl_width_chars=10_000,
-        tbl_rows=10_000,
-    ):
-        click.echo(str(frame))
+    # str(frame) truncates cells at 30 characters; CSV never does.
+    click.echo(to_frame(report).write_csv())
 
 
 @main.command("import")

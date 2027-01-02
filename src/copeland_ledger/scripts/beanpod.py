@@ -68,13 +68,6 @@ def amortization(config_path: Path, loan_name: str, show_table: bool, latest_pay
         start = dt.date.today() - dt.timedelta(days=120)
         table_df = table_df.filter(pl.col("date") > start).head(10)
     if show_table:
-        display = table_df.with_columns(
-            [
-                pl.format("{:.2f}", pl.col(c))
-                for c in table_df.columns
-                if c not in ("date", "currency")
-            ]
-        )
         with pl.Config(
             tbl_formatting="ASCII_NO_BORDERS",
             tbl_hide_dataframe_shape=True,
@@ -83,8 +76,9 @@ def amortization(config_path: Path, loan_name: str, show_table: bool, latest_pay
             tbl_width_chars=10_000,
             tbl_rows=10_000,
             tbl_cols=9,
+            float_precision=2,
         ):
-            click.echo(str(display))
+            click.echo(str(table_df))
             return
     output_beancount_amortization_table(df=table_df, loan=loan)
 
