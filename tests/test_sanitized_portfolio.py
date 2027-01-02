@@ -51,13 +51,13 @@ def test_config_loads():
 
 def test_report_covers_mapped_accounts_only():
     report, warnings = build_portfolio(load_entries(), load_config())
-    assert [a.prefix for a in report.accounts] == [
-        "Assets:Test:Brokerage",
-        "Assets:Test:Retirement:Pretax401k",
-        "Assets:Test:Retirement:RothIRA",
+    assert [a.label for a in report.accounts] == [
+        "taxable (owner_1)",
+        "pretax_401k (owner_1)",
+        "roth_ira (owner_2)",
     ]
-    # The home account is outside the investment prefixes and must not appear.
-    assert all("Home" not in a.prefix for a in report.accounts)
+    # The home account has no tax_type and must not appear.
+    assert all("Home" not in a.label for a in report.accounts)
 
 
 def test_unmapped_account_fails_closed():
@@ -70,7 +70,7 @@ def test_unmapped_account_fails_closed():
 
 def test_negative_balance_skipped_with_warning():
     report, warnings = build_portfolio(load_entries(), load_config())
-    brokerage = next(a for a in report.accounts if a.prefix == "Assets:Test:Brokerage")
+    brokerage = next(a for a in report.accounts if a.label == "taxable (owner_1)")
     # The short position is skipped; the positive cash balance is kept.
     assert all(p.ticker != "EEE" for p in brokerage.positions)
     assert any(p.ticker == "USD" for p in brokerage.positions)
@@ -84,31 +84,31 @@ def test_weights_sum_to_100():
 
 def test_valuation_uses_latest_prices():
     report, _ = build_portfolio(load_entries(), load_config())
-    by_prefix = {a.prefix: a for a in report.accounts}
+    by_label = {a.label: a for a in report.accounts}
     # AAA 150 @ 60 = 9000, BBB 10 @ 150 = 1500, cash 10250, CCC 1000 @ 12 = 12000, DDD 100 @ 50 = 5000;
     # total 37750, negative short excluded.
-    assert by_prefix["Assets:Test:Brokerage"].weight_pct == 55.0
-    assert by_prefix["Assets:Test:Retirement:Pretax401k"].weight_pct == 31.8
-    assert by_prefix["Assets:Test:Retirement:RothIRA"].weight_pct == 13.2
-    brokerage = by_prefix["Assets:Test:Brokerage"]
+    assert by_label["taxable (owner_1)"].weight_pct == 55.0
+    assert by_label["pretax_401k (owner_1)"].weight_pct == 31.8
+    assert by_label["roth_ira (owner_2)"].weight_pct == 13.2
+    brokerage = by_label["taxable (owner_1)"]
     assert [p.weight_pct_of_total for p in brokerage.positions] == [23.8, 4.0, 27.2]
     assert [p.weight_pct_of_account for p in brokerage.positions] == [43.4, 7.2, 49.4]
 
 
 def test_unrealized_gain_pct_only_for_taxable():
     report, _ = build_portfolio(load_entries(), load_config())
-    by_prefix = {a.prefix: a for a in report.accounts}
+    by_label = {a.label: a for a in report.accounts}
     # AAA: two lots, cost 8750, value 9000 -> +2.9%; BBB: cost 2000, value 1500 -> -25.0%; cash: 0.0%.
-    gains = {p.ticker: p.unrealized_gain_pct for p in by_prefix["Assets:Test:Brokerage"].positions}
+    gains = {p.ticker: p.unrealized_gain_pct for p in by_label["taxable (owner_1)"].positions}
     assert gains == {"AAA": 2.9, "BBB": -25.0, "USD": 0.0}
     # Tax-advantaged accounts omit the gain column.
-    for prefix in ("Assets:Test:Retirement:Pretax401k", "Assets:Test:Retirement:RothIRA"):
-        assert all(p.unrealized_gain_pct is None for p in by_prefix[prefix].positions)
+    for label in ("pretax_401k (owner_1)", "roth_ira (owner_2)"):
+        assert all(p.unrealized_gain_pct is None for p in by_label[label].positions)
 
 
 def test_asset_class_from_map():
     report, _ = build_portfolio(load_entries(), load_config())
-    brokerage = next(a for a in report.accounts if a.prefix == "Assets:Test:Brokerage")
+    brokerage = next(a for a in report.accounts if a.label == "taxable (owner_1)")
     classes = {p.ticker: p.asset_class for p in brokerage.positions}
     assert classes == {"AAA": "us_stock_index", "BBB": "us_stock", "USD": "cash"}
 
@@ -123,23 +123,45 @@ def test_missing_price_fails_loudly():
 
 def test_labels_are_derived_not_raw_prefixes():
     report, _ = build_portfolio(load_entries(), load_config())
-    by_prefix = {a.prefix: a for a in report.accounts}
-    assert by_prefix["Assets:Test:Brokerage"].label == "taxable (owner_1)"
-    assert by_prefix["Assets:Test:Retirement:Pretax401k"].label == "pretax_401k (owner_1)"
-    assert by_prefix["Assets:Test:Retirement:RothIRA"].label == "roth_ira (owner_2)"
+    labels = {a.label for a in report.accounts}
+    assert labels == {"taxable (owner_1)", "pretax_401k (owner_1)", "roth_ira (owner_2)"}
+    # Raw account paths (with their institution segments) must never render.
+    assert all(":" not in a.label and "Assets" not in a.label for a in report.accounts)
 
 
-def test_label_dedup_suffix():
+def test_merge_accounts_sharing_tax_type_and_owner():
     config = load_config()
-    # Mark the home account as a second taxable (owner_1) account and scope it in.
-    home = next(a for a in config.accounts if a.bean_account == "Assets:Test:Home")
-    home.tax_type = "taxable"
-    home.owner = "owner_1"
-    config.investment_prefixes.append("Assets:Test:Home")
+    # Retag the 401k as a second taxable (owner_1) account in a different org.
+    one = next(a for a in config.accounts if a.bean_account == "Assets:Test:Retirement:Pretax401k")
+    one.tax_type = "taxable"
+    one.org = "TestFund"
     report, _ = build_portfolio(load_entries(), config)
-    labels = sorted(a.label for a in report.accounts)
-    assert "taxable (owner_1)" in labels
-    assert "taxable (owner_1)-2" in labels
+    by_label = {a.label: a for a in report.accounts}
+    # One merged bucket: 20750 + 12000 = 32750 of 37750.
+    assert len(report.accounts) == 2
+    assert by_label["taxable (owner_1)"].weight_pct == 86.8
+    assert [p.ticker for p in by_label["taxable (owner_1)"].positions] == [
+        "AAA",
+        "BBB",
+        "CCC",
+        "USD",
+    ]
+    # Per-real-account percentages and orgs survive the merge.
+    ccc = by_label["taxable (owner_1)"].positions[2]
+    assert ccc.weight_pct_of_account == 100.0
+    assert ccc.org == "TestFund"
+    aaa = by_label["taxable (owner_1)"].positions[0]
+    assert aaa.weight_pct_of_account == 43.4
+    assert aaa.org == "Test"
+
+
+def test_org_column_optional():
+    report, _ = build_portfolio(load_entries(), load_config())
+    plain = render_markdown(report)
+    assert "| org |" not in plain
+    with_orgs = render_markdown(report, include_orgs=True)
+    assert "| org |" in with_orgs
+    assert "| Test |" in with_orgs
 
 
 def test_unclassified_ticker_warns():
@@ -147,7 +169,7 @@ def test_unclassified_ticker_warns():
     del config.asset_classes["DDD"]
     report, warnings = build_portfolio(load_entries(), config)
     assert any("DDD" in w and "asset_classes" in w for w in warnings)
-    roth = next(a for a in report.accounts if a.prefix == "Assets:Test:Retirement:RothIRA")
+    roth = next(a for a in report.accounts if a.label == "roth_ira (owner_2)")
     assert roth.positions[0].asset_class is None
 
 
@@ -230,12 +252,12 @@ def test_assert_sanitized_passes_on_rendered_report():
     assert violations == []
 
 
-def run_cli(home):
+def run_cli(home, *args):
     from click.testing import CliRunner
 
     from copeland_ledger.scripts.beangulp_importer import main
 
-    return CliRunner().invoke(main, ["portfolio"], env={"LEDGER_HOME": str(home)})
+    return CliRunner().invoke(main, ["portfolio", *args], env={"LEDGER_HOME": str(home)})
 
 
 def make_home(tmp_path):
@@ -249,6 +271,8 @@ def test_cli_prints_report(tmp_path):
     assert result.exit_code == 0, result.output
     assert "55.0%" in result.stdout
     assert "Brokerage" not in result.stdout
+    # Org names are forbidden tokens; the default report is gated.
+    assert " Test" not in result.stdout
 
 
 def test_cli_output_has_no_debug_logging(tmp_path):
@@ -264,6 +288,13 @@ def test_cli_deterministic(tmp_path):
     first = run_cli(home)
     second = run_cli(home)
     assert first.stdout == second.stdout
+
+
+def test_cli_orgs_flag(tmp_path):
+    result = run_cli(make_home(tmp_path), "--orgs")
+    assert result.exit_code == 0, result.output
+    assert "| org |" in result.stdout
+    assert "| Test |" in result.stdout
 
 
 def test_cli_missing_base_currency_fails_cleanly(tmp_path):

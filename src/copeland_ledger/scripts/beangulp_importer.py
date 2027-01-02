@@ -105,8 +105,13 @@ main.add_command(_archive, name="archive")
 
 
 @main.command("portfolio")
+@click.option(
+    "--orgs",
+    is_flag=True,
+    help="Include institution (org) names; disables the redaction gate — output is not sanitized.",
+)
 @click.pass_context
-def portfolio_command(ctx: click.Context):
+def portfolio_command(ctx: click.Context, orgs: bool):
     """Print a sanitized (percentage-only) investment portfolio summary.
 
     Reads the ledger and accounts.yaml under <ledger-home>; accounts with a
@@ -127,12 +132,13 @@ def portfolio_command(ctx: click.Context):
         raise click.ClickException(str(e)) from None
     for warning in warnings:
         click.echo(f"warning: {warning}", err=True)
-    text = render_markdown(report)
-    violations = assert_sanitized(text, redaction_tokens(entries, config.base_currency))
-    if violations:
-        for violation in violations:
-            click.echo(f"redaction violation: {violation}", err=True)
-        raise click.ClickException("refusing to print unsanitized report")
+    text = render_markdown(report, include_orgs=orgs)
+    if not orgs:
+        violations = assert_sanitized(text, redaction_tokens(entries, config.base_currency))
+        if violations:
+            for violation in violations:
+                click.echo(f"redaction violation: {violation}", err=True)
+            raise click.ClickException("refusing to print unsanitized report")
     click.echo(text)
 
 

@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from beancount.core import data
 from beancount.core import position as beancount_position
@@ -22,6 +22,7 @@ CURRENCY_CODES = {"USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "SEK", "NOK",
 @dataclass(frozen=True)
 class PositionReport:
     ticker: str
+    org: str | None
     asset_class: str | None
     weight_pct_of_total: float
     weight_pct_of_account: float
@@ -30,7 +31,8 @@ class PositionReport:
 
 @dataclass(frozen=True)
 class AccountReport:
-    prefix: str
+    """One (tax_type, owner) bucket; the raw account paths must never be rendered."""
+
     label: str
     tax_type: str
     owner: str | None
@@ -116,65 +118,74 @@ def build_portfolio(
     if total <= 0:
         raise ValueError("no investment value to report under the configured prefixes")
 
-    # Group sub-accounts by their mapped statement account, then report one row per prefix.
+    # Group sub-accounts by their mapped statement account.
     by_mapped: dict[str, list[tuple[str, float, float]]] = {}
     for account in sorted(sub_values):
         mapped = resolution[account]
         by_mapped.setdefault(mapped.bean_account, []).extend(sub_values[account])
 
-    accounts: list[AccountReport] = []
+    # Merge real accounts that share (tax_type, owner) into one bucket; the report
+    # shows one row per bucket. Parts carry their real account's value, org and
+    # taxable flag so per-account percentages and gains stay meaningful.
+    buckets: dict[
+        tuple[str, str | None], dict[str, list[tuple[float, float, float, str | None, bool]]]
+    ] = {}
     for prefix in sorted(by_mapped):
         mapped = next(a for a in investment_accounts if a.bean_account == prefix)
-        values = by_mapped[prefix]
-        account_value = sum(value for _, value, _ in values)
-        positions = [
-            PositionReport(
-                ticker=commodity,
-                asset_class=(
-                    config.asset_classes.get(commodity)
-                    or ("cash" if commodity == config.base_currency else None)
-                ),
-                weight_pct_of_total=round(float(100 * value / total), 1),
-                weight_pct_of_account=round(float(100 * value / account_value), 1),
-                unrealized_gain_pct=(
-                    round(float(100 * (value - cost) / cost), 1)
-                    if mapped.taxable and cost
-                    else None
-                ),
+        account_value = sum(value for _, value, _ in by_mapped[prefix])
+        bucket = buckets.setdefault((mapped.tax_type, mapped.owner), {})
+        for commodity, value, cost in by_mapped[prefix]:
+            bucket.setdefault(commodity, []).append(
+                (value, cost, account_value, mapped.org, mapped.taxable)
             )
-            for commodity, value, cost in sorted(values)
-        ]
+
+    accounts: list[AccountReport] = []
+    for tax_type, owner in sorted(buckets):
+        by_commodity = buckets[(tax_type, owner)]
+        bucket_value = sum(value for parts in by_commodity.values() for value, *_ in parts)
+        positions: list[PositionReport] = []
+        for commodity in sorted(by_commodity):
+            parts = by_commodity[commodity]
+            value = sum(part[0] for part in parts)
+            cost = sum(part[1] for part in parts)
+            orgs = sorted({part[3] for part in parts if part[3]})
+            # Single real account: % within that account. Merged ticker: % within the bucket.
+            base = parts[0][2] if len(parts) == 1 else bucket_value
+            positions.append(
+                PositionReport(
+                    ticker=commodity,
+                    org="/".join(orgs) if orgs else None,
+                    asset_class=(
+                        config.asset_classes.get(commodity)
+                        or ("cash" if commodity == config.base_currency else None)
+                    ),
+                    weight_pct_of_total=round(float(100 * value / total), 1),
+                    weight_pct_of_account=round(float(100 * value / base), 1),
+                    unrealized_gain_pct=(
+                        round(float(100 * (value - cost) / cost), 1)
+                        if cost and all(part[4] for part in parts)
+                        else None
+                    ),
+                )
+            )
         for position in positions:
             if position.asset_class is None:
                 warnings.append(
                     f"unclassified ticker {position.ticker}: add it to asset_classes in accounts.yaml"
                 )
+        label = tax_type + (f" ({owner})" if owner else "")
         accounts.append(
             AccountReport(
-                prefix=mapped.bean_account,
-                label="",
-                tax_type=mapped.tax_type,
-                owner=mapped.owner,
-                weight_pct=round(float(100 * account_value / total), 1),
+                label=label,
+                tax_type=tax_type,
+                owner=owner,
+                weight_pct=round(float(100 * bucket_value / total), 1),
                 positions=positions,
             )
         )
 
-    # Derived display labels: tax_type plus optional owner, deduplicated. The raw
-    # prefix is a real account path and must never be rendered. The largest account
-    # gets the plain label; smaller duplicates are suffixed.
-    accounts.sort(key=lambda a: (-a.weight_pct, a.prefix))
-    counts: dict[str, int] = {}
-    base_labels = [a.tax_type + (f" ({a.owner})" if a.owner else "") for a in accounts]
-    for base in base_labels:
-        counts[base] = counts.get(base, 0) + 1
-    seen: dict[str, int] = {}
-    labeled = []
-    for account, base in zip(accounts, base_labels, strict=True):
-        seen[base] = seen.get(base, 0) + 1
-        label = base if seen[base] == 1 else f"{base}-{seen[base]}"
-        labeled.append(replace(account, label=label))
-    return PortfolioReport(accounts=labeled, base_currency=config.base_currency), warnings
+    accounts.sort(key=lambda a: (-a.weight_pct, a.label))
+    return PortfolioReport(accounts=accounts, base_currency=config.base_currency), warnings
 
 
 def redaction_tokens(entries: Sequence[data.Directive], base_currency: str) -> set[str]:
@@ -214,8 +225,12 @@ def assert_sanitized(text: str, forbidden_tokens: set[str]) -> list[str]:
     return violations
 
 
-def render_markdown(report: PortfolioReport) -> str:
-    """Deterministic Markdown: labels, percentages, tickers and asset classes only."""
+def render_markdown(report: PortfolioReport, include_orgs: bool = False) -> str:
+    """Deterministic Markdown: labels, percentages, tickers and asset classes only.
+
+    With include_orgs, institution names are added as a column and the output is
+    no longer sanitized; the caller is responsible for the redaction gate.
+    """
     accounts = sorted(report.accounts, key=lambda a: (-a.weight_pct, a.label))
     lines = ["# Sanitized investment portfolio", "", "## Account allocation", ""]
     lines += ["| account | weight |", "| --- | --- |"]
@@ -235,9 +250,17 @@ def render_markdown(report: PortfolioReport) -> str:
         "",
         "## Positions",
         "",
-        "| account | ticker | asset_class | pct_of_total | pct_of_account | unrealized_gain_pct |",
-        "| --- | --- | --- | --- | --- | --- |",
     ]
+    if include_orgs:
+        lines += [
+            "| account | org | ticker | asset_class | pct_of_total | pct_of_account | unrealized_gain_pct |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+    else:
+        lines += [
+            "| account | ticker | asset_class | pct_of_total | pct_of_account | unrealized_gain_pct |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
     for account in accounts:
         for position in account.positions:
             gain = (
@@ -247,8 +270,9 @@ def render_markdown(report: PortfolioReport) -> str:
             )
             asset_class = position.asset_class or "-"
             ticker = "cash" if position.ticker == report.base_currency else position.ticker
+            org = f" | {position.org or '-'}" if include_orgs else ""
             lines.append(
-                f"| {account.label} | {ticker} | {asset_class}"
+                f"| {account.label}{org} | {ticker} | {asset_class}"
                 f" | {position.weight_pct_of_total:.1f}%"
                 f" | {position.weight_pct_of_account:.1f}% | {gain} |"
             )
