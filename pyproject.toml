@@ -9,7 +9,7 @@ dependencies = [
     "beangulp>=0.2.0,<1.0",
     "click",
     "numpy-financial",
-    "ofxtools @ git+https://github.com/csingley/ofxtools@master",
+    "ofxtools>=1.6.0",
     "pandas",
     "pydantic",
     "pypdf",

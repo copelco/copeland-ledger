@@ -472,7 +472,7 @@ requires-dist = [
     { name = "beangulp", specifier = ">=0.2.0,<1.0" },
     { name = "click" },
     { name = "numpy-financial" },
-    { name = "ofxtools", git = "https://github.com/csingley/ofxtools?rev=master" },
+    { name = "ofxtools", specifier = ">=1.6.0" },
     { name = "pandas" },
     { name = "pydantic" },
     { name = "pypdf" },
@@ -1345,8 +1345,15 @@ wheels = [
 
 [[package]]
 name = "ofxtools"
-version = "1.1.1"
-source = { git = "https://github.com/csingley/ofxtools?rev=master#7758d23e9923ae13bdb71761666f39ccd21faa3f" }
+version = "1.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/74/53/c9867077d906b53ac7df853108e7bb4ab678da5f535e4c41ccbe238c64df/ofxtools-1.6.0.tar.gz", hash = "sha256:77dc043027db4ce7d572f256d4db1196fbd673c658d1c882d36c1ef20fc6e377", size = 286422, upload-time = "2026-12-31T01:46:15.744Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b6/ce/aa18802f0411d04286ac457d85e3b6d601c896639d10b676c5fc2eccec82/ofxtools-1.6.0-py3-none-any.whl", hash = "sha256:11dc7a6a941c81c7b23a46814a91ff9285352078c7a7732073ae7ab0c0f65a40", size = 137061, upload-time = "2026-12-31T01:46:14.237Z" },
+]
 
 [[package]]
 name = "packaging"
