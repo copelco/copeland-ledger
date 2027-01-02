@@ -1,9 +1,6 @@
 # copeland-ledger
 
-Importers and tools for a personal beancount ledger. The package provides
-the `beangulp-import` and `bean-pod` console scripts; it is installed as a
-dependency of a ledger repository, which owns the rest of the environment
-(fava, bean-price, ...).
+My set of tools for tracking expenses using beancount: Double-Entry Accounting from Text Files. This project uses the following packages:
 
 Built on:
 

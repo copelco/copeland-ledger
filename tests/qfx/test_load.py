@@ -113,3 +113,51 @@ def test_bean_pod_preview_parses_investment_qfx(tmp_path):
     assert result.exit_code == 0, result.output
     assert "DV REINVEST" in result.output
     assert "DIVIDEND PAYMENT" in result.output
+
+
+# A bank QFX whose BANKTRANLIST has no STMTTRN entries: an empty statement.
+EMPTY_BANK_QFX = """\
+OFXHEADER:100
+DATA:OFXSGML
+VERSION:104
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+COMPRESSION:NONE
+OLDFILEUID:D1356D9C9B458C284163A11992764C81L
+NEWFILEUID:C4D1F1A9A23A40E6B4B0C2B7E7D0F5A2L
+
+<OFX>
+<SIGNONMSGSRSV1>
+<SONRS>
+<STATUS><CODE>0<SEVERITY>INFO</STATUS>
+<DTSERVER>20261201120000
+<LANGUAGE>ENG
+</SONRS>
+</SIGNONMSGSRSV1>
+<BANKMSGSRSV1>
+<BANKSTMTTRNRS>
+<TRNUID>0
+<STATUS><CODE>0<SEVERITY>INFO</STATUS>
+<BANKSTMTRS>
+<BSACCTFROM><BANKID>TESTBANK</BANKID><ACCTID>TEST1234</ACCTID></BSACCTFROM>
+<BANKTRANLIST><DTSTART>20261101120000<DTEND>20261201120000</BANKTRANLIST>
+<CURDEF>USD
+<BALAMT>0.00
+</BANKSTMTRS>
+</BANKSTMTTRNRS>
+</BANKMSGSRSV1>
+</OFX>
+"""
+
+
+def test_bean_pod_preview_empty_statement(tmp_path):
+    (tmp_path / "downloads").mkdir()
+    (tmp_path / "downloads" / "bank.qfx").write_text(EMPTY_BANK_QFX)
+
+    result = CliRunner().invoke(cli, ["preview", "--home", str(tmp_path), "bank.qfx"])
+
+    # Empty statements are rejected at load time, before any frame is built.
+    assert result.exit_code != 0
+    assert isinstance(result.exception, NotImplementedError)
+    assert "not yet supported" in str(result.exception)

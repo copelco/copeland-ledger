@@ -7,6 +7,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import polars as pl
 from beancount.core import data
 from beancount.core import position as beancount_position
 from beancount.core import prices as beancount_prices
@@ -201,6 +202,19 @@ def redaction_tokens(entries: Sequence[data.Directive], base_currency: str) -> s
 _PERCENT_NUMBER = re.compile(r"(?<![\w.\-])\d+(?:\.\d+)?")
 
 
+def _md(df: pl.DataFrame) -> list[str]:
+    """Render a frame as GitHub markdown lines using polars' default layout."""
+    with pl.Config(
+        tbl_formatting="MARKDOWN",
+        tbl_hide_dataframe_shape=True,
+        tbl_hide_dtype_separator=True,
+        tbl_hide_column_data_types=True,
+        tbl_width_chars=10_000,
+        tbl_rows=10_000,
+    ):
+        return str(df).splitlines()
+
+
 def assert_sanitized(text: str, forbidden_tokens: set[str]) -> list[str]:
     """Scan rendered report text for leaks. Return the violations, empty when clean."""
     violations: list[str] = []
@@ -221,52 +235,58 @@ def assert_sanitized(text: str, forbidden_tokens: set[str]) -> list[str]:
 def render_markdown(report: PortfolioReport, include_orgs: bool = False) -> str:
     """Render the report as deterministic Markdown: labels, percentages, tickers and asset classes.
 
-    With include_orgs, institution names are added as a column. The caller skips
-    the redaction gate in that case.
+    Tables render through polars' MARKDOWN formatting; cells are pre-formatted
+    strings so the layout stays `:.1f` percentages. With include_orgs, institution
+    names are added as a column. The caller skips the redaction gate in that case.
     """
     accounts = sorted(report.accounts, key=lambda a: (-a.weight_pct, a.label))
     lines = ["# Sanitized investment portfolio", "", "## Account allocation", ""]
-    lines += ["| account | weight |", "| --- | --- |"]
-    for account in accounts:
-        lines.append(f"| {account.label} | {account.weight_pct:.1f}% |")
+    lines += _md(
+        pl.DataFrame(
+            {
+                "account": [account.label for account in accounts],
+                "weight": [f"{account.weight_pct:.1f}%" for account in accounts],
+            }
+        )
+    )
 
     rollup: dict[str, float] = {}
     for account in report.accounts:
         for position in account.positions:
             name = position.asset_class or "unclassified"
             rollup[name] = rollup.get(name, 0.0) + position.weight_pct_of_total
-    lines += ["", "## Asset classes", "", "| asset_class | weight |", "| --- | --- |"]
-    for name in sorted(rollup, key=lambda n: (-round(rollup[n], 1), n)):
-        lines.append(f"| {name} | {round(rollup[name], 1):.1f}% |")
+    # Round weights to the displayed precision, then sort by that value.
+    classes = (
+        pl.DataFrame({"asset_class": list(rollup), "weight": list(rollup.values())})
+        .with_columns(pl.col("weight").round(1))
+        .sort(["weight", "asset_class"], descending=[True, False])
+        .with_columns(pl.format("{:.1f}%", pl.col("weight")))
+    )
+    lines += ["", "## Asset classes", ""]
+    lines += _md(classes)
 
     lines += [
         "",
         "## Positions",
         "",
     ]
-    if include_orgs:
-        lines += [
-            "| account | org | ticker | asset_class | pct_of_total | pct_of_account | unrealized_gain_pct |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
-        ]
-    else:
-        lines += [
-            "| account | ticker | asset_class | pct_of_total | pct_of_account | unrealized_gain_pct |",
-            "| --- | --- | --- | --- | --- | --- |",
-        ]
+    position_rows = []
     for account in accounts:
         for position in account.positions:
-            gain = (
-                f"{position.unrealized_gain_pct:+.1f}%"
-                if position.unrealized_gain_pct is not None
-                else "-"
-            )
-            asset_class = position.asset_class or "-"
-            ticker = "cash" if position.ticker == report.base_currency else position.ticker
-            org = f" | {position.org or '-'}" if include_orgs else ""
-            lines.append(
-                f"| {account.label}{org} | {ticker} | {asset_class}"
-                f" | {position.weight_pct_of_total:.1f}%"
-                f" | {position.weight_pct_of_account:.1f}% | {gain} |"
-            )
+            row = {
+                "account": account.label,
+                "ticker": "cash" if position.ticker == report.base_currency else position.ticker,
+                "asset_class": position.asset_class or "-",
+                "pct_of_total": f"{position.weight_pct_of_total:.1f}%",
+                "pct_of_account": f"{position.weight_pct_of_account:.1f}%",
+                "unrealized_gain_pct": (
+                    f"{position.unrealized_gain_pct:+.1f}%"
+                    if position.unrealized_gain_pct is not None
+                    else "-"
+                ),
+            }
+            if include_orgs:
+                row["org"] = position.org or "-"
+            position_rows.append(row)
+    lines += _md(pl.DataFrame(position_rows))
     return "\n".join(lines) + "\n"

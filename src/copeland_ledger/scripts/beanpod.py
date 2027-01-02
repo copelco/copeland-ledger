@@ -2,7 +2,7 @@ import datetime as dt
 from pathlib import Path
 
 import click
-import pandas as pd
+import polars as pl
 
 from copeland_ledger.amortization import (
     LoanDetail,
@@ -30,7 +30,8 @@ def preview(home, filename):
     path = Path(home) / "downloads" / filename
     statement_list = load(path=path)
     for statement in statement_list.statements:
-        print(statement.as_dataframe())
+        with pl.Config(tbl_width_chars=10_000, tbl_rows=10_000, fmt_str_lengths=1000):
+            print(statement.as_frame())
 
 
 @click.command()
@@ -65,10 +66,20 @@ def amortization(config_path: Path, loan_name: str, show_table: bool, latest_pay
     table_df = amortization_table(loan=loan)
     if latest_payments:
         start = dt.date.today() - dt.timedelta(days=120)
-        table_df = table_df[table_df["date"] > str(start)][:10]
+        table_df = table_df.filter(pl.col("date") > start).head(10)
     if show_table:
-        with pd.option_context("display.max_rows", 250):
-            click.echo(table_df)
+        with pl.Config(
+            tbl_formatting="ASCII_NO_BORDERS",
+            tbl_hide_dataframe_shape=True,
+            tbl_hide_column_data_types=True,
+            tbl_hide_dtype_separator=True,
+            tbl_width_chars=10_000,
+            tbl_rows=10_000,
+            tbl_cols=9,
+            float_precision=2,
+            fmt_str_lengths=1000,
+        ):
+            click.echo(str(table_df))
             return
     output_beancount_amortization_table(df=table_df, loan=loan)
 

@@ -10,7 +10,7 @@ dependencies = [
     "click>=8.5.0",
     "numpy-financial>=1.1.0",
     "ofxtools>=1.6.0",
-    "pandas>=3.0.6",
+    "polars>=2.2.0",
     "pydantic>=2.14.1",
     "pypdf>=6.21.0",
     "pyyaml>=6.0.3",
@@ -18,7 +18,13 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["jupyterlab", "pre-commit", "pytest", "pytest-cov", "ruff"]
+dev = [
+    "jupyterlab",
+    "pre-commit",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
 
 [project.scripts]
 beangulp-import = "copeland_ledger.scripts.beangulp_importer:main"

@@ -2,7 +2,7 @@ import datetime as dt
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-import pandas as pd
+import polars as pl
 from beancount.core import data
 
 from copeland_ledger.config import Account
@@ -90,9 +90,9 @@ def staleness_report(
     return reports
 
 
-def to_dataframe(report: list[StaleReport]) -> pd.DataFrame:
-    """Convert the report to a DataFrame: one row per account, stale first."""
-    return pd.DataFrame(
+def to_frame(report: list[StaleReport]) -> pl.DataFrame:
+    """Convert the report to a frame: one row per account, stale first."""
+    return pl.DataFrame(
         [
             {
                 "account": r.account,
@@ -103,10 +103,17 @@ def to_dataframe(report: list[StaleReport]) -> pd.DataFrame:
                 "last_assertion": r.last_assertion.isoformat()
                 if r.last_assertion is not None
                 else "-",
-                "days_since": r.days_since if r.days_since is not None else "-",
+                "days_since": str(r.days_since) if r.days_since is not None else "-",
                 "stale": "STALE" if r.stale else "ok",
             }
             for r in report
         ],
-        columns=["account", "cadence", "last_activity", "last_assertion", "days_since", "stale"],
+        schema={
+            "account": pl.Utf8,
+            "cadence": pl.Utf8,
+            "last_activity": pl.Utf8,
+            "last_assertion": pl.Utf8,
+            "days_since": pl.Utf8,
+            "stale": pl.Utf8,
+        },
     )

@@ -1,9 +1,11 @@
 import datetime as dt
 from pathlib import Path
 
+import polars as pl
+
 from copeland_ledger.config import Account
 from copeland_ledger.reports.common import load_ledger, load_statement_accounts
-from copeland_ledger.reports.stale_accounts import staleness_report, to_dataframe
+from copeland_ledger.reports.stale_accounts import staleness_report, to_frame
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LEDGER = FIXTURES / "synthetic_stale.beancount"
@@ -77,11 +79,11 @@ def test_sort_tie_broken_by_name():
     assert [r.account for r in report] == ["Assets:Alpha:Two", "Assets:Zed:One"]
 
 
-def test_to_dataframe():
+def test_to_frame():
     entries, _, _ = load_ledger(LEDGER)
     accounts = load_statement_accounts(ACCOUNTS)
-    df = to_dataframe(staleness_report(entries, accounts, AS_OF))
-    assert list(df.columns) == [
+    df = to_frame(staleness_report(entries, accounts, AS_OF))
+    assert df.columns == [
         "account",
         "cadence",
         "last_activity",
@@ -90,21 +92,21 @@ def test_to_dataframe():
         "stale",
     ]
     assert len(df) == 2
-    checking = df[df["account"] == "Assets:Bank:Checking"].iloc[0]
+    checking = df.filter(pl.col("account") == "Assets:Bank:Checking").to_dicts()[0]
     assert checking["last_activity"] == "2023-03-15"
     assert checking["last_assertion"] == "2023-02-28"
-    assert checking["days_since"] == 122
+    assert checking["days_since"] == "122"
     assert checking["stale"] == "STALE"
-    fund = df[df["account"] == "Assets:Retirement:Fund"].iloc[0]
+    fund = df.filter(pl.col("account") == "Assets:Retirement:Fund").to_dicts()[0]
     assert fund["cadence"] == "quarterly"
     assert fund["stale"] == "ok"
 
 
-def test_to_dataframe_missing_values():
+def test_to_frame_missing_values():
     entries, _, _ = load_ledger(LEDGER)
     account = Account(bean_account="Assets:Zed:One", org="Z", acctid_suffix="1")
-    df = to_dataframe(staleness_report(entries, [account], AS_OF))
-    row = df.iloc[0]
+    df = to_frame(staleness_report(entries, [account], AS_OF))
+    row = df.to_dicts()[0]
     assert row["last_activity"] == "-"
     assert row["last_assertion"] == "-"
     assert row["days_since"] == "-"
@@ -127,7 +129,11 @@ def run_cli(home):
 
 def report_lines(result):
     # The group callback logs importer setup at debug level; report rows start with the account name.
-    return [line for line in result.stdout.splitlines() if line.lstrip().startswith("Assets:")]
+    return [
+        line
+        for line in result.stdout.splitlines()
+        if line.lstrip("│").lstrip().startswith("Assets:")
+    ]
 
 
 def test_cli_has_no_options():
