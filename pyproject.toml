@@ -7,19 +7,13 @@ requires-python = ">=3.14"
 dependencies = [
     "beancount",
     "beangulp>=0.2.0,<1.0",
-    "beanprice @ git+https://github.com/beancount/beanprice.git@master",
-    "beanquery",
     "click",
-    "fava",
-    "fava-investor",
-    "keyring",
     "numpy-financial",
     "ofxtools @ git+https://github.com/csingley/ofxtools@master",
     "pandas",
     "pydantic",
     "pypdf",
     "pyyaml",
-    "rich",
     "structlog",
 ]
 
