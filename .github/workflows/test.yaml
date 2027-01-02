@@ -23,3 +23,65 @@ jobs:
         run: uv run pre-commit run --all-files
       - name: Run tests
         run: uv run pytest
+
+  clean-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install uv and set the Python version
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+      - name: Build the wheel
+        run: uv build --wheel
+      - name: Install the wheel into a fresh venv without the dev group
+        run: |
+          python -m venv /tmp/clean-venv
+          /tmp/clean-venv/bin/pip install --quiet dist/*.whl
+      - name: Run the console scripts
+        run: |
+          /tmp/clean-venv/bin/beangulp-import --help
+          /tmp/clean-venv/bin/bean-pod --help
+      - name: identify against an empty downloads directory
+        run: |
+          mkdir -p /tmp/ledger-home/downloads
+          printf 'accounts: []\n' > /tmp/ledger-home/accounts.yaml
+          LEDGER_HOME=/tmp/ledger-home /tmp/clean-venv/bin/beangulp-import identify
+      - name: preview a bank QFX fixture
+        run: |
+          cat > /tmp/ledger-home/downloads/preview.qfx <<'EOF'
+          OFXHEADER:100
+          DATA:OFXSGML
+          VERSION:104
+          SECURITY:NONE
+          ENCODING:USASCII
+          CHARSET:1252
+          COMPRESSION:NONE
+          OLDFILEUID:D1356D9C9B458C284163A11992764C81L
+          NEWFILEUID:C4D1F1A9A23A40E6B4B0C2B7E7D0F5A2L
+
+          <OFX>
+          <SIGNONMSGSRSV1>
+          <SONRS>
+          <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+          <DTSERVER>20261201120000
+          <LANGUAGE>ENG
+          </SONRS>
+          </SIGNONMSGSRSV1>
+          <BANKMSGSRSV1>
+          <STMTTRNRS>
+          <TRNUID>0
+          <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+          <STMTRS>
+          <CURDEF>USD
+          <BANKACCTFROM><BANKID>TESTBANK<ACCTID>TEST1231111<ACCTTYPE>CHECKING</BANKACCTFROM>
+          <BANKTRANLIST><DTSTART>20261101120000<DTEND>20261201120000
+          <STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261102<TRNAMT>12.34<FITID>FIT001<NAME>MEMO ONE</STMTTRN>
+          </BANKTRANLIST>
+          <LEDGERBAL><BALAMT>100.00<DTASOF>20261201120000</LEDGERBAL>
+          </STMTRS>
+          </STMTTRNRS>
+          </BANKMSGSRSV1>
+          </OFX>
+          EOF
+          LEDGER_HOME=/tmp/ledger-home /tmp/clean-venv/bin/bean-pod preview preview.qfx
