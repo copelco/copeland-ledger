@@ -30,7 +30,7 @@ def preview(home, filename):
     path = Path(home) / "downloads" / filename
     statement_list = load(path=path)
     for statement in statement_list.statements:
-        with pl.Config(tbl_width_chars=10_000, tbl_rows=10_000):
+        with pl.Config(tbl_width_chars=10_000, tbl_rows=10_000, fmt_str_lengths=1000):
             print(statement.as_frame())
 
 
@@ -77,6 +77,7 @@ def amortization(config_path: Path, loan_name: str, show_table: bool, latest_pay
             tbl_rows=10_000,
             tbl_cols=9,
             float_precision=2,
+            fmt_str_lengths=1000,
         ):
             click.echo(str(table_df))
             return
