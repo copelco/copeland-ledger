@@ -468,16 +468,16 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "beancount" },
+    { name = "beancount", specifier = ">=3.2.3" },
     { name = "beangulp", specifier = ">=0.2.0,<1.0" },
-    { name = "click" },
-    { name = "numpy-financial" },
+    { name = "click", specifier = ">=8.5.0" },
+    { name = "numpy-financial", specifier = ">=1.1.0" },
     { name = "ofxtools", specifier = ">=1.6.0" },
-    { name = "pandas" },
-    { name = "pydantic" },
-    { name = "pypdf" },
-    { name = "pyyaml" },
-    { name = "structlog" },
+    { name = "pandas", specifier = ">=3.0.6" },
+    { name = "pydantic", specifier = ">=2.14.1" },
+    { name = "pypdf", specifier = ">=6.21.0" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "structlog", specifier = ">=26.1.0" },
 ]
 
 [package.metadata.requires-dev]

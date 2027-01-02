@@ -1,20 +1,20 @@
 [project]
 name = "copeland_ledger"
 version = "0.1.0"
-description = "Add your description here"
+description = "Importers and tools for a personal beancount ledger"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "beancount",
+    "beancount>=3.2.3",
     "beangulp>=0.2.0,<1.0",
-    "click",
-    "numpy-financial",
+    "click>=8.5.0",
+    "numpy-financial>=1.1.0",
     "ofxtools>=1.6.0",
-    "pandas",
-    "pydantic",
-    "pypdf",
-    "pyyaml",
-    "structlog",
+    "pandas>=3.0.6",
+    "pydantic>=2.14.1",
+    "pypdf>=6.21.0",
+    "pyyaml>=6.0.3",
+    "structlog>=26.1.0",
 ]
 
 [dependency-groups]
@@ -30,7 +30,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch]
 build.targets.wheel.packages = ["src/copeland_ledger"]
-metadata.allow-direct-references = true
 
 [tool.ruff]
 line-length = 100
