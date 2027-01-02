@@ -253,17 +253,15 @@ def render_markdown(report: PortfolioReport, include_orgs: bool = False) -> str:
         for position in account.positions:
             name = position.asset_class or "unclassified"
             rollup[name] = rollup.get(name, 0.0) + position.weight_pct_of_total
-    # Sort asset classes by their displayed weight, ties broken by name.
-    by_class = sorted(rollup.items(), key=lambda item: (-round(item[1], 1), item[0]))
-    lines += ["", "## Asset classes", ""]
-    lines += _md(
-        pl.DataFrame(
-            {
-                "asset_class": [name for name, _ in by_class],
-                "weight": [f"{round(total, 1):.1f}%" for _, total in by_class],
-            }
-        )
+    # Round weights to the displayed precision, then sort by that value.
+    classes = (
+        pl.DataFrame({"asset_class": list(rollup), "weight": list(rollup.values())})
+        .with_columns(pl.col("weight").round(1))
+        .sort(["weight", "asset_class"], descending=[True, False])
+        .with_columns(pl.format("{:.1f}%", pl.col("weight")))
     )
+    lines += ["", "## Asset classes", ""]
+    lines += _md(classes)
 
     lines += [
         "",

@@ -78,6 +78,8 @@ def amortization(config_path: Path, loan_name: str, show_table: bool, latest_pay
         with pl.Config(
             tbl_formatting="ASCII_NO_BORDERS",
             tbl_hide_dataframe_shape=True,
+            tbl_hide_column_data_types=True,
+            tbl_hide_dtype_separator=True,
             tbl_width_chars=10_000,
             tbl_rows=10_000,
             tbl_cols=9,
