@@ -15,7 +15,6 @@ accounts:
     org: Test
     acctid_suffix: "1111"
     tax_type: taxable
-    taxable: true
     owner: owner_1
   - bean_account: Assets:Test:Retirement:Pretax401k
     org: Test

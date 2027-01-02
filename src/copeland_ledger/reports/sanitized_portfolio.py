@@ -138,7 +138,7 @@ def build_portfolio(
         bucket = buckets.setdefault((mapped.tax_type, mapped.owner), {})
         for commodity, value, cost in by_mapped[prefix]:
             bucket.setdefault(commodity, []).append(
-                (value, cost, account_value, mapped.org, mapped.taxable)
+                (value, cost, account_value, mapped.org, mapped.tax_type == "taxable")
             )
 
     accounts: list[AccountReport] = []

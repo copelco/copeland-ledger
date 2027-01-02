@@ -34,7 +34,6 @@ class Account(BaseModel):
     section_name: str | None = None
     cadence: str | None = None
     tax_type: str | None = None
-    taxable: bool = False
     owner: str | None = None
 
 

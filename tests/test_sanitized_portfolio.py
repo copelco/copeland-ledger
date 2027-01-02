@@ -39,10 +39,8 @@ def test_config_loads():
     }
     brokerage = next(a for a in config.accounts if a.bean_account == "Assets:Test:Brokerage")
     assert brokerage.tax_type == "taxable"
-    assert brokerage.taxable is True
     assert brokerage.owner == "owner_1"
     roth = next(a for a in config.accounts if a.bean_account == "Assets:Test:Retirement:RothIRA")
-    assert roth.taxable is False
     assert roth.owner == "owner_2"
     home = next(a for a in config.accounts if a.bean_account == "Assets:Test:Home")
     assert home.tax_type is None
