@@ -210,6 +210,7 @@ def _md(df: pl.DataFrame) -> list[str]:
         tbl_hide_dtype_separator=True,
         tbl_hide_column_data_types=True,
         tbl_width_chars=10_000,
+        tbl_rows=10_000,
     ):
         return str(df).splitlines()
 
